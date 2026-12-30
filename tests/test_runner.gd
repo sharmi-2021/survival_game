@@ -24,7 +24,7 @@ func _ready() -> void:
 	Campaign.path = "user://campaign_test_%d.json" % OS.get_process_id()
 	var only := OS.get_cmdline_user_args()
 	for test: String in ["walk_and_run", "jump", "tree_blocks", "steep_rock", "wading", "camera", "touch", "run_button", "slide", "picture", "pause", "fall_recovery",
-			"inventory", "vitals", "gathering", "chest", "crafting", "placing", "water", "melee", "chopping", "bow", "rifle", "auto_gun", "scope", "equipment", "loot", "quick_buttons", "map", "supply_drop", "touch_shooter", "carcass", "fishing", "herd", "wolf", "bag_screen", "collapse",
+			"inventory", "vitals", "gathering", "chest", "crafting", "placing", "water", "melee", "chopping", "bow", "rifle", "auto_gun", "scope", "equipment", "loot", "quick_buttons", "map", "stage_way", "supply_drop", "touch_shooter", "carcass", "fishing", "herd", "wolf", "bag_screen", "collapse",
 			"stances", "night", "tent", "enemy_sight", "enemy_fight", "red_aim", "glow_wall", "calm_enemies", "camps", "gate", "campaign"]:
 		if only.is_empty() or test in only:
 			await call("_test_" + test)
@@ -968,6 +968,43 @@ func _test_map() -> void:
 	deer.take_damage(999.0, Vector3.ZERO)
 	await ticks(3)
 	check(hud._survival.waypoint == null, "until it is hunted")
+
+
+func _test_stage_way() -> void:
+	print("The way to the end of the stage")
+	var s := _reset_survivor()
+	await settle(_stage.spawn_point(), _stage.spawn_point() + Vector3(0, 0, -20))
+	var world := _stage.world
+	var hud: GameHud = _stage.get_node("Hud")
+	var goals := hud._survival.goals
+	hud._survival.set_waypoint(null)
+	var stops := goals.stops()
+	check(stops.size() == 4 and stops[3]["gate"] and stops.all(func(stop: Dictionary) -> bool: return not stop["done"]), "three camps and the gate are on the map")
+	check(goals.destination() == world.nearest_key(s.body.global_position), "first the way goes to a key, also while learning")
+	hud.open_map()
+	await ticks(4)
+	var map := hud._big_map
+	var view := Rect2(Vector2.ZERO, map._map.size)
+	check(stops.all(func(stop: Dictionary) -> bool: return view.has_point(map.to_screen(stop["at"]))), "all of them are in sight when the map opens")
+	check(map._steps.size() == 4 and map._show_way.visible, "the steps to finish are listed")
+	map.go_to_stage_goal()
+	check(hud._survival.waypoint.position().distance_to(goals.destination()) < 0.1, "one button shows the way")
+	map.choose(map.to_screen(stops[3]["at"]))
+	check(hud._survival.waypoint.title == "Stage end: gate", "the gate can be tapped")
+	hud.close_map()
+	hud._survival.set_waypoint(null)
+	var leader: Enemy = null
+	for enemy in world.enemies.enemies:
+		if enemy.key_holder:
+			leader = enemy
+			break
+	var camp := leader.camp
+	leader.key_holder = false                 # as if somebody took it
+	check(goals.stops()[camp]["done"] and not goals.stops()[(camp + 1) % 3]["done"], "a camp without its key is ticked off")
+	leader.key_holder = true
+	s.inventory.add("gate_key", 3)
+	check(goals.destination() == world.gate.front() and goals.plan()[1][1] == 1, "with three keys the way goes to the gate")
+	s.inventory.remove("gate_key", 3)
 
 
 func _test_supply_drop() -> void:

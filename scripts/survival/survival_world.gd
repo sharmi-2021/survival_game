@@ -200,8 +200,8 @@ func lamp_places() -> Array[Vector3]:
 	return places
 
 
-## The closest gate key: on the ground, or with the leader of an enemy camp.
-func nearest_key(from: Vector3) -> Vector3:
+## Every gate key that nobody took yet: on the ground, or with the leader of an enemy camp.
+func key_places() -> Array[Vector3]:
 	var places: Array[Vector3] = []
 	for thing in _loot:
 		if thing.active and thing.item == "gate_key":
@@ -209,8 +209,12 @@ func nearest_key(from: Vector3) -> Vector3:
 	for enemy in enemies.enemies:
 		if enemy.key_holder and not enemy.is_dead():
 			places.append(enemy.home)
+	return places
+
+
+func nearest_key(from: Vector3) -> Vector3:
 	var best := Vector3.INF
-	for place in places:
+	for place in key_places():
 		if best == Vector3.INF or place.distance_to(from) < best.distance_to(from):
 			best = place
 	return best

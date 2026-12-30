@@ -63,12 +63,63 @@ func place() -> Vector3:
 		return Vector3.INF
 	var world := _survivor.world
 	if is_learning():
-		return world.chests[0].global_position if index == 2 else Vector3.INF
+		return world.chests[0].global_position if index == 2 else destination()
+	return destination()
+
+
+func _to_gate() -> bool:
+	return _gate().state != Gate.State.LOCKED or _keys() >= Gate.KEYS
+
+
+## The next place on the way to the end of the stage: a key, then the gate.
+func destination() -> Vector3:
 	if _gate() == null:
 		return Vector3.INF
-	if _gate().state != Gate.State.LOCKED or _keys() >= Gate.KEYS:
-		return _gate().global_position
-	return world.nearest_key(_survivor.body.global_position)
+	var key := Vector3.INF if _to_gate() else _survivor.world.nearest_key(_survivor.body.global_position)
+	return key if key != Vector3.INF else _gate().front()
+
+
+func destination_name() -> String:
+	return "Stage end: gate" if _gate() == null or _to_gate() else "Gate key"
+
+
+## All places of the stage: the camps with the keys, then the gate.
+func stops() -> Array[Dictionary]:
+	var made: Array[Dictionary] = []
+	if _gate() == null:
+		return made
+	var world := _survivor.world
+	var keys := world.key_places()
+	for i in world.outposts.size():
+		made.append({"at": world.outposts[i], "title": "Key %d" % (i + 1), "gate": false, "done": _to_gate() or not keys.is_empty()})
+	for key in keys:
+		var closest: Dictionary = {}
+		for stop in made:
+			if closest.is_empty() or key.distance_to(stop["at"]) < key.distance_to(closest["at"]):
+				closest = stop
+		if not closest.is_empty() and not _to_gate():
+			closest["done"] = false
+	made.append({"at": _gate().front(), "title": "Stage end: gate", "gate": true, "done": false})
+	return made
+
+
+## How to finish the stage: [text, 0 = later, 1 = now, 2 = done].
+func plan() -> Array[Array]:
+	if _gate() == null:
+		return []
+	var now := 0
+	if _to_gate():
+		now = 1
+	if _gate().state == Gate.State.OPENING:
+		now = 2
+	elif _gate().state == Gate.State.OPEN:
+		now = 3
+	var made: Array[Array] = []
+	var steps := ["Beat the 3 camp leaders and take their keys (%d of %d)" % [Gate.KEYS if now > 0 else _keys(), Gate.KEYS],
+		"Open the gate in the north with the keys", "Stay there %d seconds and beat the commander" % roundi(Gate.OPEN_SECONDS), "Walk through the open gate"]
+	for i in steps.size():
+		made.append([steps[i], 2 if i < now else 1 if i == now else 0])
+	return made
 
 
 func _check() -> void:

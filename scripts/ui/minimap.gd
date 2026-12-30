@@ -134,8 +134,9 @@ func _draw() -> void:
 		_dot(middle + at, 5.5, SurvivalHud.WAY)
 	elif goal != Vector3.INF:
 		var at := to_map(goal).limit_length(RADIUS - 7.0)
-		draw_colored_polygon(_diamond(middle + at, 8.0), Color(0, 0, 0, 0.8))
-		draw_colored_polygon(_diamond(middle + at, 5.5), UiKit.EMBER)
+		draw_dashed_line(middle, middle + at, UiKit.EMBER, 2.0, 6.0)
+		draw_colored_polygon(_diamond(middle + at, 10.0), Color(0, 0, 0, 0.8))
+		draw_colored_polygon(_diamond(middle + at, 7.5), UiKit.EMBER)
 	var ahead := Vector2.UP.rotated(-_survivor.body.visual.rotation.y + _survivor.body.camera_rig.yaw)
 	_arrow(middle, ahead.angle(), Color.WHITE, 1.5)
 	if GameSettings.use_touch_controls():           # a tap opens the big map

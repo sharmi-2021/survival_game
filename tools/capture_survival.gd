@@ -169,7 +169,8 @@ func _shoot(folder: String, shot: String) -> void:
 		"map", "way":
 			hud.open_map()
 			await _wait(4)
-			hud._big_map.go_to_nearest("helmet")
+			if shot == "way":
+				hud._big_map.go_to_nearest("helmet")
 			await _wait(4)
 			if shot == "way":
 				hud.close_map()

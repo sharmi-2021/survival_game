@@ -4,7 +4,7 @@ An online 3D survival adventure for Android and desktop browsers, built with God
 
 **Play in the browser:** https://sharmi-2021.github.io/survival_game/
 
-**Current state: Milestones 1 to 3 of 7, and part of 4.** There are two stages to play alone or with up to three friends: Danger Forest and Frozen Valley, with day and night, weather, armed enemies and a gate at the end. Milestone 3 was built before multiplayer (Milestone 2) at the owner's choice. Multiplayer, accounts and payments are not built yet; the main menu shows those entries disabled, with the milestone that brings them.
+**Current state: Milestones 1 to 3 of 7, and part of 4.** There are two stages to play alone or with up to three friends: Danger Forest and Frozen Valley, with day and night, weather, armed enemies and a gate at the end. Milestone 3 was built before multiplayer (Milestone 2) at the owner's choice. Accounts and payments are not built yet; the main menu shows those entries disabled, with the milestone that brings them.
 
 ## Run it
 
@@ -60,6 +60,7 @@ Round pictures mark guns and supplies, white dots mark plants, wood and stones. 
 - **First tools:** open the two crates at the camp. Stone, wood and leaves from the ground make rope, an axe, a spear, a bow and arrows.
 - **Guns:** you start with a pistol. An AK-47 lies about 11 m from the start and an SVD sniper about 32 m away. There are thirteen guns: pistol, revolver, submachine gun, MP40, AK-47, M4, assault rifle, machine gun, hunting rifle, SVD, sniper rifle, pump shotgun and double-barrel shotgun. Ammo is picked up by walking over it.
 - **Equipment:** a helmet and an armour vest soften bites, a large backpack carries more, and a medical kit heals you completely.
+- **The way to the end:** the big map opens with the whole forest: three camps with a key each, the gate at the end and an orange line from one to the next. The four steps are listed beside it. An orange pin in the forest points to the next key, then to the gate.
 - **Big map:** open it with M or by tapping the small map. Tap anywhere to set a destination, or choose an animal, gun, helmet, matches, water or camp in the list to go to the nearest one. A blue pin and the distance lead you there. Drag to move the map, and zoom with the wheel, two fingers or the buttons. The game goes on while the map is open.
 - **Meat:** stand by the dead animal with a knife in the bag and hold E, or tap Cook to cut and cook in one go.
 - **Aim point:** it turns red when a shot would hit an enemy or animal, with a ring around it for a headshot. A red point and a number show where you hit and how much damage it did.
@@ -71,7 +72,7 @@ Round pictures mark guns and supplies, white dots mark plants, wood and stones. 
 
 ## Finishing a stage
 
-- **Enemies:** three camps (red skulls on the maps) with two people each, and a few who walk through the forest alone. They look for food, sit at the fire or sleep in a tent, and shoot only after they see you or when you shoot them. Never more than two are after you at once in the first stage, three in the second. They see less of you when you sit or lie down, in fog and at night, and after a shot the nearest one comes to look. A red arc shows where you were hit from.
+- **Enemies:** three camps (red, numbered circles on the big map) with two people each, and a few who walk through the forest alone. They look for food, sit at the fire or sleep in a tent, and shoot only after they see you or when you shoot them. Never more than two are after you at once in the first stage, three in the second. They see less of you when you sit or lie down, in fog and at night, and after a shot the nearest one comes to look. A red arc shows where you were hit from.
 - **Keys:** the leader of each camp drops a gate key. Three keys open the gate in the north.
 - **Gate:** the motor needs 80 seconds and only runs while you are within 30 m. The noise brings enemies one by one, the last with a commander who must be beaten. Then walk through.
 - **Night:** falls after about four minutes and lasts about three. It is cold, and sometimes one or two bandits walk past without knowing where you are. Stay near a fire or hold a torch to keep warm. The flashlight helps you see and also makes you easier to see.

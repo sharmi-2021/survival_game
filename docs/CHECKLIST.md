@@ -41,6 +41,7 @@ Jeeva chose the free way: one player hosts and shares a room number. The server 
 - [x] Shooter layout for phones: two fire buttons, aim, reload, quick eat, drink, heal and cook, pick-up list
 - [x] Small map with animals, supplies and chests
 - [x] AK-47, M4, MP40, SVD sniper rifle and double-barrel shotgun
+- [x] Stage route on both maps: three keys, the gate, the steps to finish and an orange pin to the next place
 - [x] Big map: a destination anywhere, a list that finds the nearest animal, gun, gear, water or camp, and a pin that leads there
 - [x] Matches: one match and 2 wood light a fire
 - [x] Supply drops on a parachute

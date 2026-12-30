@@ -271,6 +271,9 @@ func _process(delta: float) -> void:
 		return
 	_hurt = maxf(0.0, _hurt - delta * 1.3)
 	_goal.text = "Goal: " + goals.text()
+	var stage_goal := goals.destination()
+	if goals.is_learning() and stage_goal != Vector3.INF:
+		_goal.text += "\nThen: gate key, %d m" % roundi(_flat_distance(stage_goal))
 	for hit in _hits:
 		hit[1] -= delta
 	_hits = _hits.filter(func(hit: Array) -> bool: return hit[1] > 0.0)
@@ -575,11 +578,24 @@ func _draw_enemies(camera: Camera3D, to_ui: Transform2D) -> void:
 		_center.draw_rect(Rect2(at + Vector2(-22, -3), Vector2(44 * share, 4)), Color("ff5a4d"))
 
 
-## The destination in the forest, or an arrow at the edge of the screen.
+func _flat_distance(to: Vector3) -> float:
+	var here := _survivor.body.global_position
+	return Vector2(to.x - here.x, to.z - here.z).length()
+
+
+## The chosen destination in the forest, or else the next place of the stage.
 func _draw_waypoint(camera: Camera3D, to_ui: Transform2D) -> void:
-	if waypoint == null:
+	if waypoint:
+		_draw_way(camera, to_ui, waypoint.position(), waypoint.title, WAY)
 		return
-	var there := waypoint.position() + Vector3.UP * 1.9
+	var there := goals.destination()
+	if there != Vector3.INF and _flat_distance(there) > 6.0:
+		_draw_way(camera, to_ui, there, goals.destination_name(), UiKit.EMBER)
+
+
+## A pin at `place`, or an arrow at the edge of the screen.
+func _draw_way(camera: Camera3D, to_ui: Transform2D, place: Vector3, title: String, color: Color) -> void:
+	var there := place + Vector3.UP * 1.9
 	var at := to_ui * camera.unproject_position(there)
 	var room := Rect2(Vector2(230, 120), size - Vector2(500, 330))
 	var middle := size * 0.5
@@ -593,19 +609,19 @@ func _draw_waypoint(camera: Camera3D, to_ui: Transform2D) -> void:
 		at = middle + way * reach
 		var tip := at + way * 30.0
 		var wing := way.orthogonal() * 9.0
-		_center.draw_colored_polygon(PackedVector2Array([tip, at + way * 16.0 + wing, at + way * 16.0 - wing]), WAY)
-	draw_pin(_center, at, 1.0)
+		_center.draw_colored_polygon(PackedVector2Array([tip, at + way * 16.0 + wing, at + way * 16.0 - wing]), color)
+	draw_pin(_center, at, 1.0, color)
 	var font := UiKit.body_font()
-	var text := "%s  %d m" % [waypoint.title, roundi(waypoint.distance_from(_survivor.body.global_position))]
+	var text := "%s  %d m" % [title, roundi(_flat_distance(place))]
 	var left := at + Vector2(-font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x * 0.5, 20)
 	_center.draw_string_outline(font, left, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 5, Color(0, 0, 0, 0.85))
 	_center.draw_string(font, left, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color.WHITE)
 
 
 ## A map pin with its point at `at`.
-static func draw_pin(on: CanvasItem, at: Vector2, scale_: float) -> void:
+static func draw_pin(on: CanvasItem, at: Vector2, scale_: float, fill := WAY) -> void:
 	for grow: float in [2.0, 0.0]:
-		var color := Color(0, 0, 0, 0.8) if grow > 0.0 else WAY
+		var color := Color(0, 0, 0, 0.8) if grow > 0.0 else fill
 		on.draw_circle(at + Vector2(0, -19) * scale_, 9.0 * scale_ + grow, color)
 		on.draw_colored_polygon(PackedVector2Array([at + Vector2(0, grow * 1.6), at + Vector2(-7.5 * scale_ - grow, -14 * scale_), at + Vector2(7.5 * scale_ + grow, -14 * scale_)]), color)
 	on.draw_circle(at + Vector2(0, -19) * scale_, 3.6 * scale_, Color(0, 0, 0, 0.8))

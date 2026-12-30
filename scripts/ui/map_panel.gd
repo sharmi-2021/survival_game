@@ -16,6 +16,7 @@ const ROWS: Array[Array] = [
 	["Ammo", ["light_ammo", "medium_ammo", "shell", "cartridge"]],
 	["Food and places", ["canned_food", "energy_drink", "water", "camp", "chest", "drop", "enemy_camp", "gate"]],
 ]
+const DONE := Color("8fc46a")
 const PLACES := {"water": "Water", "camp": "Camp", "chest": "Chest", "drop": "Supply drop", "enemy_camp": "Enemy camp", "gate": "Gate"}
 
 var survivor: Survivor
@@ -26,6 +27,8 @@ var _map := Control.new()
 var _list := VBoxContainer.new()
 var _about := UiKit.label("", 19)
 var _clear: Button
+var _steps: Array[Label] = []
+var _show_way: Button
 var _rows: Dictionary[String, Label] = {}
 var _buttons: Dictionary[String, Button] = {}
 var _center := Vector2.ZERO          ## World x and z in the middle of the map.
@@ -80,6 +83,13 @@ func _ready() -> void:
 	title.size_flags_horizontal = SIZE_EXPAND_FILL
 	top.add_child(title)
 	top.add_child(UiKit.button("Close", func() -> void: closed.emit()))
+	for step in hud.goals.plan():                  # how to finish the stage
+		var line := UiKit.label("", 16)
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		side.add_child(line)
+		_steps.append(line)
+	_show_way = UiKit.button("", go_to_stage_goal, true)
+	side.add_child(_show_way)
 	_about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	side.add_child(_about)
 	_clear = UiKit.button("Remove destination", func() -> void:
@@ -98,9 +108,8 @@ func _ready() -> void:
 		_list.add_child(UiKit.label(group[0], 16, UiKit.MUTED))
 		for what: String in group[1]:
 			_list.add_child(_row(what))
-	var here := survivor.body.global_position
-	_zoom = 1.6
-	_center = Vector2(here.x, here.z)
+	_zoom = 1.0                             # the whole forest, so the end of the stage is in sight
+	_center = Vector2.ZERO
 	_refresh()
 
 
@@ -161,6 +170,22 @@ func go_to_nearest(what: String) -> void:
 		return
 	SoundBank.ui_click()
 	_wanted = what
+	_go(way)
+
+
+## The next key, or the gate when all keys are there.
+func go_to_stage_goal() -> void:
+	var there := hud.goals.destination()
+	if there == Vector3.INF:
+		return
+	SoundBank.ui_click()
+	_wanted = ""
+	var way := Waypoint.to_spot(there, hud.goals.destination_name())
+	way.icon = "gate_key"
+	_go(way)
+
+
+func _go(way: Waypoint) -> void:
 	hud.set_waypoint(way)
 	# show both the player and the destination
 	var here := survivor.body.global_position
@@ -187,9 +212,17 @@ func _refresh() -> void:
 		_rows[what].text = "%d m" % roundi(way.distance_from(here)) if way else "none"
 		_buttons[what].disabled = way == null
 		_buttons[what].modulate.a = 1.0 if way else 0.45
+	var plan := hud.goals.plan()
+	for i in _steps.size():
+		_steps[i].text = "%d.  %s%s" % [i + 1, plan[i][0], "  (done)" if plan[i][1] == 2 else ""]
+		_steps[i].add_theme_color_override("font_color", [UiKit.MUTED, UiKit.EMBER.lightened(0.2), DONE][plan[i][1]])
+	var stage_goal := hud.goals.destination()
+	_show_way.visible = stage_goal != Vector3.INF
+	if _show_way.visible:
+		_show_way.text = "Show the way: %s, %d m" % [hud.goals.destination_name().to_lower(), roundi(Vector2(stage_goal.x - here.x, stage_goal.z - here.z).length())]
 	var goal := hud.waypoint
 	_clear.visible = goal != null
-	_about.text = "Tap the map to choose where to go, or choose what you need:" if goal == null else "Going to: %s, %d m" % [goal.title, roundi(goal.distance_from(here))]
+	_about.text = "Or tap the map, or choose what you need:" if goal == null else "Going to: %s, %d m" % [goal.title, roundi(goal.distance_from(here))]
 
 
 # --- Map view --------------------------------------------------------------------------
@@ -272,6 +305,11 @@ func choose(at: Vector2) -> void:
 		if distance < closest:
 			closest = distance
 			best = Waypoint.to_spot(chest.global_position, chest.title)
+	for stop in hud.goals.stops():
+		var distance := to_screen(stop["at"]).distance_to(at) - 6.0     # drawn larger
+		if distance < closest:
+			closest = distance
+			best = Waypoint.to_spot(stop["at"], stop["title"])
 	for thing in survivor.world._loot:
 		var distance := to_screen(thing.position).distance_to(at)
 		if thing.active and distance < closest:
@@ -296,13 +334,14 @@ func _draw_map() -> void:
 		_map.draw_dashed_line(here, to_screen(goal.position()), Color(0, 0, 0, 0.7), 5.0, 12.0)
 		_map.draw_dashed_line(here, to_screen(goal.position()), SurvivalHud.WAY, 2.5, 12.0)
 	_label(to_screen(camp), "Camp")
-	_label(to_screen(Vector3(world.terrain.river_x(ForestTerrain.FALL_Z), 0.0, ForestTerrain.FALL_Z)), "Waterfall")
+	if _zoom > 1.4:
+		_label(to_screen(Vector3(world.terrain.river_x(ForestTerrain.FALL_Z), 0.0, ForestTerrain.FALL_Z)), "Waterfall")
 	_label(to_screen(Vector3(world.terrain.river_x(ForestTerrain.LAKE_Z), 0.0, ForestTerrain.LAKE_Z)), "Lake")
 	for big: bool in [false, true]:                 # guns and gear on top of small things
 		for thing in world._loot:
 			var is_big: bool = thing.item == _wanted or ItemDb.is_gun(thing.item) or ItemDb.get_item(thing.item).has("wear")
 			if thing.active and is_big == big:
-				_picture(to_screen(thing.position), thing.item, 18.0 if thing.item == _wanted else (11.0 if big else 7.0) + _zoom)
+				_picture(to_screen(thing.position), thing.item, 18.0 if thing.item == _wanted else (11.0 if big else 7.0) + _zoom if _zoom > 1.4 else 6.0)
 				if is_big and _zoom >= NAMES_FROM:
 					_label(to_screen(thing.position) + Vector2(0, 34), ItemDb.title(thing.item))
 	for chest in world.chests:
@@ -322,12 +361,7 @@ func _draw_map() -> void:
 			var radius := 9.0 if animal.kind == _wanted else 6.0
 			_map.draw_circle(to_screen(animal.global_position), radius + 2.0, Color(0, 0, 0, 0.8))
 			_map.draw_circle(to_screen(animal.global_position), radius, Minimap.ANIMAL[animal.kind])
-	for i in world.outposts.size():
-		Minimap.draw_skull(_map, to_screen(world.outposts[i]), 9.0)
-		_label(to_screen(world.outposts[i]) + Vector2(0, 32), "Enemy camp")
-	if world.gate:
-		_picture(to_screen(world.gate.global_position), "gate_key", 11.0)
-		_label(to_screen(world.gate.global_position) + Vector2(0, 34), "Gate")
+	_draw_stops(here)
 	for enemy in world.enemies.enemies:
 		if enemy.is_fighting():
 			_map.draw_circle(to_screen(enemy.global_position), 7.0, Color(0, 0, 0, 0.8))
@@ -345,6 +379,46 @@ func _draw_map() -> void:
 		for spot: Vector2 in [Vector2(14, 0), Vector2(-9, 10), Vector2(-4, 0), Vector2(-9, -10)]:
 			points.append(here + (spot * grow).rotated(turn))
 		_map.draw_colored_polygon(points, Color.BLACK if grow > 1.0 else Color.WHITE)
+
+
+## The way through the stage: from you to the closest key, the other keys, the gate.
+func _draw_stops(here: Vector2) -> void:
+	var stops := hud.goals.stops()
+	var left := stops.filter(func(stop: Dictionary) -> bool: return not stop["done"] and not stop["gate"])
+	var from := here
+	while not left.is_empty():
+		var next: Dictionary = left[0]
+		for stop: Dictionary in left:
+			if from.distance_to(to_screen(stop["at"])) < from.distance_to(to_screen(next["at"])):
+				next = stop
+		from = _draw_leg(from, to_screen(next["at"]))
+		left.erase(next)
+	for stop in stops:
+		var at := to_screen(stop["at"])
+		if stop["gate"]:
+			_draw_leg(from, at)
+			_map.draw_circle(at, 19.0, Color(0, 0, 0, 0.85))
+			_map.draw_circle(at, 16.5, UiKit.EMBER)
+			_map.draw_line(at + Vector2(-5, -10), at + Vector2(-5, 11), Color.WHITE, 3.0, true)
+			_map.draw_colored_polygon(PackedVector2Array([at + Vector2(-5, -10), at + Vector2(10, -5), at + Vector2(-5, 1)]), Color.WHITE)
+			_label(at + Vector2(0, 40), "GATE: STAGE END")
+			continue
+		_map.draw_circle(at, 15.0, Color(0, 0, 0, 0.85))
+		_map.draw_circle(at, 12.5, Color("4f7a3a") if stop["done"] else Color("a3261c"))
+		if stop["done"]:
+			_map.draw_polyline(PackedVector2Array([at + Vector2(-6, 0), at + Vector2(-1, 5), at + Vector2(7, -5)]), Color.WHITE, 3.0, true)
+			_label(at + Vector2(0, 36), "Key taken")
+		else:
+			var font := UiKit.title_font()
+			var number: String = (stop["title"] as String).right(1)
+			_map.draw_string(font, at + Vector2(-12.5, 6.5), number, HORIZONTAL_ALIGNMENT_CENTER, 25.0, 19, Color.WHITE)
+			_label(at + Vector2(0, 36), "Enemy camp: key")
+
+
+func _draw_leg(from: Vector2, to: Vector2) -> Vector2:
+	_map.draw_dashed_line(from, to, Color(0, 0, 0, 0.6), 5.0, 9.0)
+	_map.draw_dashed_line(from, to, UiKit.EMBER, 2.5, 9.0)
+	return to
 
 
 func _picture(at: Vector2, item: String, half: float) -> void:
