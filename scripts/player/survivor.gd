@@ -336,8 +336,15 @@ func quick_use(need: String) -> bool:
 
 ## One button from raw meat to dinner: makes a fire if there is none, then cooks.
 func quick_cook() -> void:
-	if not crafting.is_empty():
+	if not crafting.is_empty() or vitals.is_down:
 		return
+	var carcass := world.carcass_near(body.global_position)
+	if carcass and inventory.count("raw_meat") == 0:       # cut the meat first
+		if not has_blade():
+			notice.emit("You need a knife, axe or spear to cut meat", "stone_knife")
+			return
+		body.visual.play_action("gather")
+		carcass.use.call(self)
 	if world.fire_distance(body.global_position) < Campfire.COOK_RANGE:
 		_cook_all = true
 		if not _cook_next():

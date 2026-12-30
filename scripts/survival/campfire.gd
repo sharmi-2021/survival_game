@@ -31,7 +31,10 @@ func _ready() -> void:
 	_thing = world.register(Interactable.new(global_position,
 		func(s: Survivor) -> String:
 			if is_burning():
-				return "Cook"
+				if s.inventory.count("raw_meat") + s.inventory.count("raw_fish") > 0:
+					return "Cook"
+				# the meat comes first, so the fire must not hide it
+				return "" if world.carcass_near(s.body.global_position, 2.3) else "Open cooking"
 			return "Relight with 1 wood" if s.inventory.count("wood") > 0 else "The fire is out. Bring wood",
 		func(s: Survivor) -> void:
 			if is_burning():

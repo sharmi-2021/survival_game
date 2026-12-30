@@ -46,6 +46,7 @@ Round pictures mark guns and supplies, white dots mark plants, wood and stones. 
 - **Guns:** you start with a pistol. An AK-47 lies about 11 m from the start and an SVD sniper about 32 m away. There are thirteen guns: pistol, revolver, submachine gun, MP40, AK-47, M4, assault rifle, machine gun, hunting rifle, SVD, sniper rifle, pump shotgun and double-barrel shotgun. Ammo is picked up by walking over it.
 - **Equipment:** a helmet and an armour vest soften bites, a large backpack carries more, and a medical kit heals you completely.
 - **Big map:** open it with M or by tapping the small map. Tap anywhere to set a destination, or choose an animal, gun, helmet, matches, water or camp in the list to go to the nearest one. A blue pin and the distance lead you there. Drag to move the map, and zoom with the wheel, two fingers or the buttons. The game goes on while the map is open.
+- **Meat:** stand by the dead animal with a knife in the bag and hold E, or tap Cook to cut and cook in one go.
 - **Fire:** one match and 2 wood make a campfire. Without matches you need 4 wood and 4 stones. The Cook button does it all.
 - **Supply drops:** crates with strong guns come down on a parachute, the first one after about a minute. The map shows where they land.
 - **Small map:** round dots are animals, yellow squares are guns and supplies, brown squares are chests.

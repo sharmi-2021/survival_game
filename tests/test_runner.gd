@@ -248,9 +248,11 @@ func _test_wading() -> void:
 	check(player.horizontal_speed() < PlayerController.RUN_SPEED * 0.75, "wading is slow (%.2f m/s)" % player.horizontal_speed())
 	release()
 	var deepest := 0.0
-	for i in 400:
-		var px := randf_range(-60, 60)
-		var pz := randf_range(-145, 130)
+	for i in 70 * 80:
+		var px := -52.0 + (i % 70) * 1.5
+		var pz := -145.0 + floorf(i / 70.0) * 3.4
+		if absf(pz - ForestTerrain.FALL_Z) < 3.0:       # the falling water itself
+			continue
 		var surface := _stage.terrain.water_surface_at(px, pz)
 		if surface != ForestTerrain.NO_WATER:
 			deepest = maxf(deepest, surface - _stage.terrain.height_at(px, pz))
@@ -949,6 +951,18 @@ func _test_carcass() -> void:
 	s.inventory.add("stone_knife")
 	await _use(1.6)
 	check(s.inventory.count("raw_meat") == 1, "a knife cuts the meat")
+	# a boar beside a burning fire: the fire must not hide the meat
+	s = _reset_survivor()
+	s.inventory.add("stone_knife")
+	var boar := _stage.world.wildlife.spawn("boar", _stage.spawn_point() + Vector3(0.6, 0, 0.6), 904)
+	boar.take_damage(999.0, Vector3.ZERO)
+	var fire := _stage.world.build("campfire", _stage.spawn_point() + Vector3(0, 0, -1.5), 0.0)
+	await settle(_stage.spawn_point(), fire.global_position)
+	check(s.body.interactor.prompt == "Cut meat", "beside a fire the meat still comes first (%s)" % s.body.interactor.prompt)
+	s.quick_cook()
+	check(s.inventory.count("raw_meat") > 0, "the Cook button cuts the meat")
+	await ticks(200)
+	check(s.inventory.count("cooked_meat") > 0, "and cooks it on the fire")
 
 
 func _test_fishing() -> void:

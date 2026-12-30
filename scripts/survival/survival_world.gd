@@ -194,6 +194,14 @@ func nearby(at: Vector3, radius: float) -> Array[Interactable]:
 	return found
 
 
+## A dead animal that still has meat, or null.
+func carcass_near(at: Vector3, radius := 3.6) -> Interactable:
+	for thing in nearby(at, radius):
+		if thing.item == "raw_meat" and thing.reach > 2.0:
+			return thing
+	return null
+
+
 func _place_loot(start: Vector3, camp: Vector3) -> void:
 	for i in FIRST_LOOT.size() + LOOT_SPOTS:
 		if i % 6 == 0:
