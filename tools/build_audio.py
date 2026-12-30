@@ -227,3 +227,31 @@ save("wolf_growl", voice(1.3, [62, 78, 70, 84, 60], None, [(280, 90, 1), (760, 1
 howl = voice(2.8, [280, 430, 470, 460, 440, 330], None, [(480, 120, 1), (950, 160, .35)], .06, .012, 5.5, .25, .6)
 save("wolf_howl", mix(3.6, (0, howl), (.35, .28 * howl), (.75, .14 * howl)), .6)
 save("level", mix(1.2, *[(k * .13, tone(.9, f) * env(int(.9 * SR), .006, .22)) for k, f in enumerate((392, 494, 587))]), .35)
+
+# night, weather and enemies ---------------------------------------------------
+T = 9
+drops = np.zeros(int(T * SR))
+for k in range(700):
+    at, n = rng.integers(0, len(drops) - 700), 600
+    drops[at:at + n] += hit(n / SR, 1500, 7000, .0006, .004)[:n] * rng.uniform(.1, .7)
+save("amb_rain", shaped(T, band(600, 6500, -.25)) * (.9 + .1 * lfo(T, 2)) + .5 * drops + .5 * shaped(T, band(120, 500, -.4)), .5)
+t = np.arange(int(T * SR)) / SR
+night = .10 * shaped(T, band(2500, 7000, -.5))
+for f, rate, k, loud in ((4300, 3, 14, .5), (3850, 4, 11, .4), (4720, 2, 17, .3)):             # crickets
+    pulse = np.clip(np.sin(2 * np.pi * rate * k / T * 1.0 * t * 1.0), 0, 1) ** 2 * (np.sin(2 * np.pi * round(26 * T) / T * t) > 0)
+    night += loud * np.sin(2 * np.pi * f * t) * pulse
+save("amb_night", night, .35)
+save("owl", mix(2.4, (0, voice(.35, [330, 390, 370], None, [(390, 90, 1)], .10, .01, 6, .05, .6)), (.55, .8 * voice(.18, [370, 380, 370], None, [(390, 90, 1)], .1, .01, 6, .04, .6)),
+                (.85, voice(.9, [360, 400, 385, 340], None, [(390, 90, 1)], .10, .02, 7, .08, .6))), .5)
+save("thunder", mix(5, (0, .5 * hit(1.2, 90, 1400, .02, .22, -.4)), (.15, hiss(4.6, 28, 150, -.5) * env(int(4.6 * SR), .2, 1.3) * (1 + .5 * lfo(4.6, 5, 1)))), .85)
+n = int(4 * SR)
+t = np.arange(n) / SR
+f = 430 + 210 * np.sin(2 * np.pi * t / 4 - np.pi / 2)
+p = np.cumsum(f) / SR
+save("siren", (np.sin(2 * np.pi * p) + .4 * np.sin(4 * np.pi * p) + .25 * np.sin(6 * np.pi * p)) + .02 * shaped(4, band(400, 3000)), .5)
+save("shout_1", mix(.75, (0, voice(.24, [175, 215, 200], None, [(720, 130, 1), (1250, 180, .8), (2600, 350, .3)], .2, .03, 9, .015, .55)), (.27, voice(.4, [215, 235, 150], None, [(480, 110, 1), (1850, 220, .6), (2600, 300, .3)], .2, .03, 9, .02, .5))), .7)
+save("shout_2", voice(.5, [150, 205, 190, 140], None, [(600, 130, 1), (1000, 170, .8), (2500, 350, .3)], .25, .03, 9, .02, .5), .7)
+save("groan", voice(.7, [150, 125, 95], None, [(560, 130, 1), (980, 170, .6), (2300, 300, .2)], .4, .03, 9, .02, .45), .6)
+save("bullet_near", mix(.22, (0, hiss(.22, 1800, 6500) * env(int(.22 * SR), .004, .03)), (0, .5 * tone(.2, 2600, 900) * env(int(.2 * SR), .003, .03))), .5)
+save("click", mix(.12, (0, hit(.1, 1500, 6000, .0006, .008))), .4)
+save("gate", mix(3, (0, hiss(3, 60, 420, -.3) * (.7 + .3 * lfo(3, 21))), *[(k * .33, .6 * hit(.3, 200, 1800, .001, .05)) for k in range(9)]), .6)

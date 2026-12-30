@@ -75,6 +75,9 @@ func _tick_temperature(delta: float, state: Dictionary) -> void:
 	if state.get("warm", false):
 		target = 37.6
 		rate = 0.09
+	elif float(state.get("air", 37.0)) < 36.9 and depth <= 0.35:
+		target = state["air"]
+		rate = 0.011
 	elif depth > 0.35:
 		target = 33.5
 		rate = 0.030 * clampf(depth, 0.35, 1.0)

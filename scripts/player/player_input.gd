@@ -7,6 +7,8 @@ extends Node
 
 signal belt_pressed(slot: int)
 signal belt_step(step: int)
+signal stance_pressed(stance: int)     ## 1 = sit, 2 = lie
+signal light_pressed
 signal quick_pressed(what: String)     ## "reload", "hunger", "thirst", "health" or "cook"
 
 const QUICK := {&"reload": "reload", &"quick_eat": "hunger", &"quick_drink": "thirst", &"quick_heal": "health", &"quick_cook": "cook"}
@@ -48,6 +50,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		interact_held = true
 	elif event.is_action_pressed(&"belt_next"):
 		belt_step.emit(1)
+	elif event.is_action_pressed(&"crouch"):
+		stance_pressed.emit(1)
+	elif event.is_action_pressed(&"prone"):
+		stance_pressed.emit(2)
+	elif event.is_action_pressed(&"light"):
+		light_pressed.emit()
 	else:
 		for action: StringName in QUICK:
 			if event.is_action_pressed(action):

@@ -72,6 +72,14 @@ static func nearest(what: String, survivor: Survivor, camp: Vector3) -> Waypoint
 			return to_spot(camp, "Camp")
 		"water":
 			return to_spot(_shore(world.terrain, here), "Water")
+		"gate":
+			return to_spot(world.gate.front(), "Gate") if world.gate else null
+		"enemy_camp":
+			var closest := Vector3.INF
+			for outpost in world.outposts:
+				if closest == Vector3.INF or outpost.distance_to(here) < closest.distance_to(here):
+					closest = outpost
+			return to_spot(closest, "Enemy camp") if closest != Vector3.INF else null
 	var best: Waypoint = null
 	var best_distance := INF
 	if Animal.KINDS.has(what):

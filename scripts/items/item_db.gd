@@ -78,6 +78,8 @@ const ITEMS := {
 
 	"campfire": {"name": "Campfire", "kind": "camp", "weight": 4.0, "stack": 1, "about": "Place it to cook, boil water and get warm."},
 	"shelter": {"name": "Shelter", "kind": "camp", "weight": 6.0, "stack": 1, "about": "Place it to rest and heal."},
+	"tent": {"name": "Tent", "kind": "camp", "weight": 3.5, "stack": 1, "about": "Sleep in it until the morning. You also wake up here after losing a life."},
+	"gate_key": {"name": "Gate key", "kind": "resource", "weight": 0.05, "stack": 6, "about": "Enemy leaders carry these. Three open the gate in the north."},
 	"storage_box": {"name": "Storage box", "kind": "camp", "weight": 5.0, "stack": 1, "about": "Place it to store what you can't carry."},
 }
 

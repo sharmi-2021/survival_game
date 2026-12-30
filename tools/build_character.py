@@ -941,6 +941,81 @@ def die(t):
 
 still("die", 40, die)
 
+
+# --- crouching and lying down. Hips stay level while crouching, so the aim poses fit on top.
+def crouch(t):
+    w = 2 * math.pi * t
+    br = math.sin(2 * w)
+    off = Vector((0, 0.05, -0.36 - 0.004 * br))
+    D = {"Hips": Q0, "Spine": rot(X, 14 + br * 0.5), "Chest": rot(X, 20 - br), "Neck": rot(X, 12), "Head": rot(Z, 7 * math.sin(w)) @ rot(X, 2)}
+    for s, sx, y in (("L", 1, -0.20), ("R", -1, 0.24)):
+        if s == "L":
+            ankle, foot = HV["Foot.L"] + Vector((0.02, y, 0)), 0
+        else:
+            ankle, foot = ankle_from_ball(s, Vector((sx * 0.11, HV["Toes.R"].y + y, 0)), 42), 42
+        solve_leg(D, s, off, ankle, Vector((sx * 0.35, -1, 0)))
+        D[f"Foot.{s}"] = rot(X, foot)
+        D[f"Toes.{s}"] = rot(X, foot * 0.1)
+        set_arm(D, s, 16 + br, 52, spread=14, inward=10, curl=34)
+    return D, off
+
+
+LIE = 0.15                                                   # height of the hips when lying
+
+
+def lying(chest, head, arms, kick=0.0, roll=0.0):
+    """Face down, `chest` and `head` in degrees from upright. arms(D, off) places the hands."""
+    off = Vector((0, 0.10, LIE - HV["Hips"].z))
+    q = rot(Z, roll) @ rot(X, 88)
+    D = {"Hips": q, "Spine": rot(Z, roll * 0.4) @ rot(X, (88 + chest) / 2), "Chest": rot(Z, -roll) @ rot(X, chest),
+         "Neck": rot(X, (chest + head) / 2 - 8), "Head": rot(X, head)}
+    for s, sx in (("L", 1), ("R", -1)):
+        k = max(0.0, kick * sx)
+        D[f"UpperLeg.{s}"] = q @ rot(Y, -sx * (9 + 38 * k)) 
+        D[f"LowerLeg.{s}"] = q @ rot(Y, -sx * (6 - 40 * k))
+        D[f"Foot.{s}"] = D[f"LowerLeg.{s}"] @ rot(Z, sx * 14) @ rot(X, 58)
+        D[f"Toes.{s}"] = D[f"Foot.{s}"]
+    arms(D, off)
+    return D, off
+
+
+def lying_aim(gun):
+    def fn(t):
+        def arms(D, off):
+            grip = Vector((-0.08, -0.66 if gun == "rifle" else -0.86, 0.30))
+            reach(D, "R", off, grip, Vector((-1, 0.1, -0.7)), Vector((0.1, -1, 0.1)), Q0)
+            if gun == "rifle":
+                reach(D, "L", off, grip + Vector((0.012, -0.27, 0.02)), Vector((0.8, 0, -0.9)), Vector((-0.2, -1, 0.25)), Q0, 48)
+            else:
+                reach(D, "L", off, grip + Vector((0.03, -0.005, -0.022)), Vector((0.8, 0.1, -0.8)), Vector((-0.35, -1, 0.1)), Q0, 52)
+        return lying(58 + 0.6 * math.sin(2 * math.pi * t), 6, arms)
+    return fn
+
+
+def crawl(t):
+    w = 2 * math.pi * t
+    def arms(D, off):
+        for s, sx in (("L", 1), ("R", -1)):
+            c = math.cos(w) * sx
+            reach(D, s, off, Vector((sx * 0.25, -0.62 - 0.17 * c, 0.09 + 0.07 * max(0, -math.sin(w) * sx))),
+                  Vector((sx, 0.2, -0.1)), Vector((0, -1, -0.15)), rot(X, 4), 55)
+    return lying(70, 16, arms, kick=math.cos(w), roll=5 * math.cos(w))
+
+
+def lie_still(t):
+    def arms(D, off):
+        for s, sx in (("L", 1), ("R", -1)):
+            reach(D, s, off, Vector((sx * 0.20, -0.60 - 0.05 * sx, 0.09)), Vector((sx, 0.2, -0.1)), Vector((-sx * 0.3, -1, -0.15)), rot(X, 4), 45)
+    return lying(66 + math.sin(2 * math.pi * t), 12, arms)
+
+
+still("crouch_idle", 90, crouch)
+gait("crouch_walk", 1.0, 1.3, 0.62, 0.05, 15, 0.010, 12, 58, 6, 34, 0.30, 0.016, 6, 0.02)
+still("prone_idle", 90, lie_still)
+still("prone_rifle", 60, lying_aim("rifle"))
+still("prone_pistol", 60, lying_aim("pistol"))
+still("prone_crawl", 24, crawl)
+
 tris = sum(len(p.vertices) - 2 for o in OBJECTS for p in o.data.polygons)
 print("TRIANGLES", tris, "BONES", len(ORDER))
 
@@ -979,7 +1054,9 @@ if PREVIEW:
     scene.collection.objects.link(cam)
     scene.camera = cam
     if len(sys.argv) > 4:                                        # only the new clips
-        shots = [("pistol_mid", 0, 200, 3, 1.2), ("pistol_mid", 0, 270, 3, 1.2), ("reload", 9, 220, 3, 1.2), ("reload", 22, 220, 3, 1.2), ("reload", 34, 220, 3, 1.2)]
+        shots = [("crouch_idle", 0, 270, 4, .7), ("crouch_idle", 0, 200, 4, .7), ("crouch_walk", 6, 270, 4, .7), ("crouch_walk", 12, 270, 4, .7), ("prone_idle", 0, 270, 4, .3), ("prone_idle", 0, 200, 4, .3),
+                 ("prone_rifle", 0, 270, 4, .3), ("prone_rifle", 0, 200, 4, .3), ("prone_pistol", 0, 270, 4, .3), ("prone_crawl", 0, 270, 4, .3), ("prone_crawl", 12, 230, 4, .3), ("prone_crawl", 6, 230, 4, .3)]
+        shots += [("pistol_mid", 0, 200, 3, 1.2), ("pistol_mid", 0, 270, 3, 1.2), ("reload", 9, 220, 3, 1.2), ("reload", 22, 220, 3, 1.2), ("reload", 34, 220, 3, 1.2)]
         shots += [("rifle_mid", 0, 200, 3, 1.2), ("rifle_mid", 0, 270, 3, 1.2), ("bow_mid", 0, 200, 3, 1.2), ("bow_mid", 0, 90, 3, 1.2),
                  ("chop", 8, 230, 3.6, 1.1), ("chop", 14, 230, 3.6, 1.1), ("stab", 6, 230, 3.6, 1.1), ("stab", 11, 230, 3.6, 1.1),
                  ("gather", 14, 230, 3.6, .9), ("eat", 16, 200, 2.4, 1.3), ("die", 16, 250, 4.4, .6), ("die", 40, 250, 4.4, .4)]

@@ -15,7 +15,9 @@ A milestone is finished when its tests pass and Jeeva has played it and agreed.
 - [ ] Android build on a real phone
 - [x] First play test by Jeeva: browser froze while loading (fixed)
 
-## Milestone 2: play together (next, after Milestone 3 at Jeeva's choice)
+## Milestone 2: play together (next)
+
+Jeeva chose the free way: one player hosts and shares a room code. The server version below stays the plan for later.
 
 - [ ] Nakama and PostgreSQL in Docker for development
 - [ ] Guest sign-in, username
@@ -47,10 +49,14 @@ A milestone is finished when its tests pass and Jeeva has played it and agreed.
 
 ## Milestone 4: complete Stage 1
 
-- [ ] Day and night (20-minute day, configurable), rain, thunder, fog, wind
+- [x] Day and night (8-minute day, set in `sky_cycle.gd`), rain, thunder, fog, snow
+- [x] Sit, lie down, flashlight, tent
+- [x] Enemies: six kinds, three camps, patrols, night raids
+- [x] Three keys, gate, last fight, stage completion, next stage
+- [x] Stage 2, Frozen Valley: first version with snow
 - [ ] Map with discovery, compass markers
 - [ ] Daily missions, hidden map, secret cave, three special objects
-- [ ] Hidden emergency life, forest flag, stage completion
+- [ ] Hidden emergency life, forest flag
 
 ## Milestone 5: accounts and payments
 

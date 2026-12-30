@@ -45,6 +45,7 @@ const LOOT_SPOTS := 46
 const FIRST_LOOT: Array[Array] = [
 	[{"ak47": 1, "medium_ammo": 90}, 11.0],
 	[{"helmet": 1, "bandage": 1}, 17.0],
+	[{"tent": 1, "canned_food": 1}, 20.0],
 	[{"vest": 1, "medkit": 1}, 24.0],
 	[{"svd": 1, "cartridge": 20}, 32.0],
 	[{"mp40": 1, "light_ammo": 64}, 38.0],
@@ -60,6 +61,11 @@ var vegetation: Vegetation
 var wildlife: Wildlife
 var campfires: Array[Campfire] = []
 var chests: Array[SupplyChest] = []
+var enemies: EnemyForce
+var cycle: SkyCycle                   ## Time of day and weather. Null in small tests.
+var gate: Gate
+var outposts: Array[Vector3] = []
+var home: Node3D                      ## The newest tent: survivors wake up there.
 
 var _cells: Dictionary[Vector2i, Array] = {}
 var _loot: Array[Interactable] = []
@@ -80,10 +86,15 @@ func setup(terrain_: ForestTerrain, vegetation_: Vegetation, world_seed: int) ->
 	wildlife.name = "Wildlife"
 	wildlife.world = self
 	add_child(wildlife)
+	enemies = EnemyForce.new()
+	enemies.name = "Enemies"
+	enemies.world = self
+	add_child(enemies)
 
 
 ## Coroutine. `start` is where players begin; the first resources lie around it.
-func populate(start: Vector3, camp: Vector3) -> void:
+func populate(start: Vector3, camp: Vector3, outposts_: Array[Vector3], gate_at: Vector3) -> void:
+	outposts = outposts_
 	for kind: String in SPAWNS:
 		var plan: Array = SPAWNS[kind]
 		for i in int(plan[0]) + int(plan[1]):
@@ -102,6 +113,93 @@ func populate(start: Vector3, camp: Vector3) -> void:
 	_place_chests(camp)
 	await _place_loot(start, camp)
 	await wildlife.populate(start)
+	gate = Gate.new()
+	gate.world = self
+	gate.position = ground(gate_at)
+	gate.rotation.y = PI                    # looks south, towards the players
+	add_child(gate)
+	await enemies.populate(start, outposts)
+
+
+# --- Night and weather -----------------------------------------------------------------
+
+func is_night() -> bool:
+	return cycle != null and cycle.is_night()
+
+
+func darkness() -> float:
+	return cycle.darkness() if cycle else 0.0
+
+
+func sight() -> float:
+	return cycle.sight() if cycle else 1.0
+
+
+func rain() -> float:
+	return cycle.rain if cycle else 0.0
+
+
+## Everything that gives light at night.
+func lamp_places() -> Array[Vector3]:
+	var places: Array[Vector3] = []
+	for fire in campfires:
+		if fire.is_burning():
+			places.append(fire.global_position + Vector3.UP * 0.7)
+	if gate and gate.state != Gate.State.LOCKED:
+		places.append(gate.front() - gate.global_basis.z * 2.0 + Vector3.UP * 3.6)
+	return places
+
+
+## The closest gate key: on the ground, or with the leader of an enemy camp.
+func nearest_key(from: Vector3) -> Vector3:
+	var places: Array[Vector3] = []
+	for thing in _loot:
+		if thing.active and thing.item == "gate_key":
+			places.append(thing.position)
+	for enemy in enemies.enemies:
+		if enemy.key_holder and not enemy.is_dead():
+			places.append(enemy.home)
+	var best := Vector3.INF
+	for place in places:
+		if best == Vector3.INF or place.distance_to(from) < best.distance_to(from):
+			best = place
+	return best
+
+
+## Everyone sleeps until the morning.
+func sleep() -> void:
+	if cycle:
+		cycle.skip_to(6.7)
+		cycle.set_weather(SkyCycle.Weather.CLEAR)
+
+
+## Shows a line on every player's screen.
+func tell(text: String, item: String) -> void:
+	for survivor: Survivor in wildlife.survivors():
+		survivor.notice.emit(text, item)
+
+
+## The first animal or enemy on a ray: {"animal", "distance", "head"}, or empty.
+func ray_hit(from: Vector3, direction: Vector3, reach: float, thickness := 0.0) -> Dictionary:
+	var hit := wildlife.ray_hit(from, direction, reach, thickness)
+	var enemy := enemies.ray_hit(from, direction, float(hit["distance"]) if not hit.is_empty() else reach, thickness)
+	return hit if enemy.is_empty() else enemy
+
+
+func loud_noise(at: Vector3, reach: float) -> void:
+	wildlife.loud_noise(at, reach)
+	enemies.loud_noise(at, reach * 0.85)
+
+
+## Something that only stands there and stops bullets.
+func scenery(mesh_name: String, at: Vector3, turn: float, block_size: Vector3, block_center: Vector3) -> void:
+	var node := MeshInstance3D.new()
+	node.mesh = ItemDb.mesh(mesh_name)
+	node.position = ground(at)
+	node.rotation.y = turn
+	node.visibility_range_end = 130.0
+	add_child(node)
+	block(node, block_size, block_center)
 
 
 func ground(at: Vector3) -> Vector3:
@@ -282,8 +380,9 @@ func _place_resource(kind: String, at: Vector3, amount: int, regrows: bool, loot
 
 
 ## Puts an item on the ground, for example when the player drops it.
-func drop(id: String, amount: int, at: Vector3) -> void:
-	_place_resource(id, ground(at) + Vector3.UP * 0.02, amount, false)
+## `loot` things are marked on the screen and the maps.
+func drop(id: String, amount: int, at: Vector3, loot := false) -> void:
+	_place_resource(id, ground(at) + Vector3.UP * 0.02, amount, false, loot)
 
 
 func later(seconds: float, action: Callable) -> void:
@@ -389,6 +488,8 @@ func build(kind: String, at: Vector3, turn: float) -> Node3D:
 			node.tree_exited.connect(func() -> void: campfires.erase(node))
 		"shelter":
 			node = BuiltShelter.new()
+		"tent":
+			node = BuiltTent.new()
 		"storage_box":
 			node = SupplyChest.new()
 			node.mesh_name = "storage_box"
@@ -413,15 +514,14 @@ func _place_chests(camp: Vector3) -> void:
 	_chest(camp + Vector3(-2.7, 0.0, 0.9), "Camp crate", "", {"shotgun": 1, "shell": 18, "medkit": 1, "flask_empty": 1, "berries": 4, "rope": 2})
 	_chest(camp + Vector3(-3.4, 0.0, -0.1), "Camp crate", "", {"helmet": 1, "wood": 4, "stone": 4, "leaves": 6, "apple": 3})
 	_chest(ranger_spot(), "Ranger's chest", "storage_box", {"sniper": 1, "cartridge": 20, "vest": 1, "bandage": 1, "cooked_meat": 1})
-	_chest(_dry_spot(Vector3(74.0, 0.0, -28.0)), "Old chest", "storage_box", {"machine_gun": 1, "medium_ammo": 120, "rope": 3, "flask_empty": 1})
-	_chest(_dry_spot(Vector3(-82.0, 0.0, 34.0)), "Old chest", "storage_box", {"assault_rifle": 1, "medium_ammo": 60, "big_pack": 1, "bandage": 2})
+	_chest(_dry_spot(outposts[0] + Vector3(2.6, 0.0, 2.6)), "Bandits' chest", "storage_box", {"machine_gun": 1, "medium_ammo": 120, "rope": 3, "flask_empty": 1})
+	_chest(_dry_spot(outposts[1] + Vector3(2.6, 0.0, 2.6)), "Bandits' chest", "storage_box", {"assault_rifle": 1, "medium_ammo": 60, "big_pack": 1, "bandage": 2})
 	_chest(_dry_spot(Vector3(34.0, 0.0, -104.0)), "Old chest", "storage_box", {"rifle": 1, "cartridge": 20, "medkit": 1, "energy_drink": 2})
 
 
-## On the shore of the lake, downstream from the camp.
+## In the bandits' camp by the lake.
 func ranger_spot() -> Vector3:
-	var x := terrain.river_x(ForestTerrain.LAKE_Z)
-	return _dry_spot(Vector3(x + 25.0, 0.0, ForestTerrain.LAKE_Z - 20.0))
+	return _dry_spot(outposts[2] + Vector3(-2.6, 0.0, 2.6))
 
 
 func _dry_spot(near: Vector3) -> Vector3:

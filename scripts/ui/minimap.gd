@@ -14,6 +14,8 @@ const TREE: Array[Array] = [           ## One tree, lit from the top left.
 ]
 const ANIMAL := {"rabbit": Color("f2e2c4"), "deer": Color("ffb25e"), "boar": Color("ff7d4a"), "wolf": Color("ff4d43")}
 
+const ENEMY := Color("ff2e2e")
+
 var goal := Vector3.INF
 var way := Vector3.INF               ## The chosen destination.
 
@@ -48,6 +50,7 @@ func follow(survivor: Survivor) -> void:
 				land = land.lerp(Color("b3a57a"), 1.0 - smoothstep(0.5, 3.5, shore))
 				land = land.lerp(Color("8d8b7c"), smoothstep(14.0, 34.0, height))
 				land = land.lightened(clampf(slope * 0.12, 0.0, 0.3)).darkened(clampf(-slope * 0.14, 0.0, 0.4))
+				land = land.lerp(Color("dfe6ea").darkened(clampf(-slope * 0.14, 0.0, 0.4)), float(Campaign.info()["snow"]) * 0.8)
 				color = color.lerp(land, clampf(shore / step + 0.5, 0.0, 1.0))
 			image.set_pixel(x, y, color)
 		if Time.get_ticks_usec() - started > maxi(3000, int(get_process_delta_time() * 250000.0)):
@@ -116,6 +119,13 @@ func _draw() -> void:
 			_dot(middle + at, 4.6, ANIMAL[animal.kind])
 		elif nearest["animal"] == animal:           # an arrow on the edge
 			_arrow(middle + at.normalized() * (RADIUS - 6.0), at.angle(), ANIMAL[animal.kind])
+	for outpost in _survivor.world.outposts:
+		var at := to_map(outpost)
+		if at.length() < RADIUS - 6.0:
+			draw_skull(self, middle + at, 6.0)
+	for enemy in _survivor.world.enemies.enemies:
+		if enemy.is_fighting():                       # they give themselves away
+			_dot(middle + to_map(enemy.global_position).limit_length(RADIUS - 6.0), 4.6, ENEMY)
 	if way != Vector3.INF:
 		var at := to_map(way).limit_length(RADIUS - 7.0)
 		draw_dashed_line(middle, middle + at, SurvivalHud.WAY, 2.0, 6.0)
@@ -133,6 +143,14 @@ func _draw() -> void:
 	var north := Vector2.UP.rotated(_survivor.body.camera_rig.yaw) * (RADIUS - 1.0) + middle
 	draw_circle(north, 8.0, Color(0, 0, 0, 0.75))
 	draw_string(UiKit.title_font(), north + Vector2(-4.0, 5.0), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UiKit.BONE)
+
+
+static func draw_skull(on: CanvasItem, at: Vector2, half: float) -> void:
+	on.draw_circle(at, half * 1.45, Color(0.45, 0.05, 0.04, 0.9))
+	on.draw_circle(at + Vector2(0, -half * 0.2), half * 0.8, UiKit.BONE)
+	on.draw_rect(Rect2(at + Vector2(-half * 0.42, half * 0.3), Vector2(half * 0.84, half * 0.6)), UiKit.BONE)
+	for side: float in [-1.0, 1.0]:
+		on.draw_circle(at + Vector2(side * half * 0.33, -half * 0.12), half * 0.23, Color(0.2, 0.02, 0.02))
 
 
 func _dot(at: Vector2, radius: float, color: Color) -> void:

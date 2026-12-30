@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, depth_draw_opaque;
+#include "res://assets/shaders/night.gdshaderinc"
 // River and lake. Vertex colour: R = depth (0 shore .. 1 deep), G = flow speed.
 uniform sampler2D tex_n : filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_noise : filter_linear_mipmap, repeat_enable;
@@ -26,9 +27,11 @@ void fragment() {
 	float shore = smoothstep(0.16, 0.02, d) * smoothstep(0.35, 0.7, nz);
 	float rapid = COLOR.g * smoothstep(0.56, 0.85, nz) * 0.8;
 	float foam = clamp(shore * 0.45 + rapid, 0.0, 1.0);
+	col = mix(col, vec3(0.30, 0.42, 0.48), weather.z * 0.7);   // thin ice
 	ALBEDO = mix(col, vec3(0.75, 0.80, 0.80), foam);
 	ROUGHNESS = mix(0.06, 0.8, foam);
 	SPECULAR = 0.6;
 	METALLIC = 0.0;
 	ALPHA = clamp(mix(0.30, 0.90, smoothstep(0.0, 0.6, d)) + fres * 0.5 + foam * 0.5, 0.0, 1.0) * smoothstep(0.0, 0.03, d);
+	EMISSION = ALBEDO * lamps(VERTEX, NORMAL, INV_VIEW_MATRIX);
 }

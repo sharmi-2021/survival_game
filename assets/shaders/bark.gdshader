@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://assets/shaders/night.gdshaderinc"
 uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_n : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform vec3 tint : source_color = vec3(1.0);
@@ -19,4 +20,5 @@ void fragment() {
 	NORMAL_MAP_DEPTH = 1.3;
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.15;
+	EMISSION = ALBEDO * lamps(VERTEX, NORMAL, INV_VIEW_MATRIX);
 }

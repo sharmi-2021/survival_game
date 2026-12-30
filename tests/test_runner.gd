@@ -16,9 +16,14 @@ func _ready() -> void:
 	add_child(_stage)
 	await _stage.build(func(_v: float, _s: String) -> void: pass)
 	_test_world()
+	_stage.cycle.running = false              # these tests want a quiet noon
+	_stage.cycle.hour = 12.0
+	_stage.world.enemies.process_mode = PROCESS_MODE_DISABLED
+	Campaign.path = "user://campaign_test_%d.json" % OS.get_process_id()
 	var only := OS.get_cmdline_user_args()
 	for test: String in ["walk_and_run", "jump", "tree_blocks", "steep_rock", "wading", "camera", "touch", "pause", "fall_recovery",
-			"inventory", "vitals", "gathering", "chest", "crafting", "placing", "water", "melee", "chopping", "bow", "rifle", "auto_gun", "scope", "equipment", "loot", "quick_buttons", "map", "supply_drop", "touch_shooter", "carcass", "fishing", "herd", "wolf", "bag_screen", "collapse"]:
+			"inventory", "vitals", "gathering", "chest", "crafting", "placing", "water", "melee", "chopping", "bow", "rifle", "auto_gun", "scope", "equipment", "loot", "quick_buttons", "map", "supply_drop", "touch_shooter", "carcass", "fishing", "herd", "wolf", "bag_screen", "collapse",
+			"stances", "night", "tent", "enemy_sight", "enemy_fight", "camps", "gate", "campaign"]:
 		if only.is_empty() or test in only:
 			await call("_test_" + test)
 	print("\n%d passed, %d failed" % [_passed, _failed])
@@ -522,6 +527,7 @@ func _test_crafting() -> void:
 	check(s.start_craft(axe), "with materials it starts")
 	await ticks(int(float(axe["seconds"]) * 60) + 5)
 	check(s.inventory.count("stone_axe") == 1 and s.inventory.count("wood") == 0, "the axe is made and the materials are used up")
+	await settle(_stage.spawn_point(), _stage.spawn_point() + Vector3.FORWARD)
 	s.inventory.add("raw_meat", 1)
 	check(s.why_not_craft(Recipes.for_item("cooked_meat")) == "Needs a burning campfire", "cooking needs a fire")
 
@@ -1078,3 +1084,296 @@ func _test_collapse() -> void:
 	hud.wake_up()
 	await ticks(10)
 	check(hud._down == null and s.body.input.enabled and s.body.global_position.distance_to(_stage.spawn_point()) < 2.0, "waking up at the camp")
+
+
+# --- Night, enemies and the end of the stage --------------------------------------------
+
+func _test_stances() -> void:
+	print("Sit and lie down")
+	var player := _stage.player
+	var ground := _open_ground()
+	await settle(ground[0], ground[1])
+	var speeds: Array[float] = []
+	for stance in [PlayerController.Stance.STAND, PlayerController.Stance.CROUCH, PlayerController.Stance.PRONE]:
+		player.set_stance(stance)
+		Input.action_press("move_forward")
+		await ticks(50)
+		speeds.append(player.horizontal_speed())
+		release()
+		await ticks(30)
+	check(speeds[0] > speeds[1] + 0.5 and speeds[1] > speeds[2] + 0.3 and speeds[2] > 0.3, "sitting is slower and lying is slowest (%.1f, %.1f, %.1f m/s)" % speeds)
+	check(player.camera_rig.global_position.y - player.global_position.y < 1.2, "the camera comes down as well")
+	var gun_spread: Array[float] = []
+	player.survivor.inventory.add("ak47", 1)
+	player.survivor.hold("ak47")
+	for stance in 3:
+		player.set_stance(stance)
+		gun_spread.append(player.combat.spread())
+	check(gun_spread[2] < gun_spread[1] and gun_spread[1] < gun_spread[0], "shots stray less when lying down")
+	check(player.survivor.visibility() < 0.5, "enemies see a lying player much later")
+	player.input.queue_jump()
+	await ticks(10)
+	check(player.stance == PlayerController.Stance.STAND, "the jump button stands up again")
+	var touch := TouchControls.new()
+	touch.player = player
+	add_child(touch)
+	touch.size = Vector2(1246, 576)
+	await ticks(2)
+	var rects := touch.button_rects()
+	var free := true
+	for a: String in rects:
+		for b: String in rects:
+			free = free and (a >= b or not (rects[a] as Rect2).intersects(rects[b]))
+	check(free, "no touch buttons cover each other")
+	for entry: Array in [["sit", PlayerController.Stance.CROUCH], ["lie", PlayerController.Stance.PRONE], ["lie", PlayerController.Stance.STAND]]:
+		touch._press(3, (rects[entry[0]] as Rect2).get_center())
+		touch._release(3)
+		check(player.stance == entry[1], "touch: %s button gives stance %d" % entry)
+	touch.queue_free()
+
+
+func _test_night() -> void:
+	print("Night and weather")
+	var cycle := _stage.cycle
+	var survivor := _stage.player.survivor
+	cycle.skip_to(12.0)
+	var noon := _stage.sun.light_energy
+	check(cycle.darkness() == 0.0 and not cycle.is_night(), "noon is bright")
+	var fell := {"night": 0, "morning": 0}
+	cycle.night_fell.connect(func() -> void: fell["night"] += 1)
+	cycle.morning_came.connect(func() -> void: fell["morning"] += 1)
+	cycle.running = true
+	cycle.hour = 19.95
+	await ticks(150)
+	check(cycle.is_night() and fell["night"] == 1, "night falls by itself at 20:00")
+	cycle.skip_to(0.0)
+	check(cycle.darkness() == 1.0 and _stage.sun.light_energy < noon * 0.6, "midnight is dark (%.2f against %.2f at noon)" % [_stage.sun.light_energy, noon])
+	check(survivor.air_temperature() < 35.5, "nights are cold (%.1f)" % survivor.air_temperature())
+	cycle.skip_to(5.79)
+	await ticks(30)
+	check(fell["morning"] == 1, "morning comes again")
+	cycle.running = false
+	cycle.skip_to(12.0)
+	for kind in [SkyCycle.Weather.RAIN, SkyCycle.Weather.FOG, SkyCycle.Weather.CLEAR]:
+		cycle.set_weather(kind)
+		await ticks(900)
+		if kind == SkyCycle.Weather.RAIN:
+			check(cycle.rain > 0.6 and cycle._drops.emitting, "rain falls")
+		elif kind == SkyCycle.Weather.FOG:
+			check(cycle.sight() < 0.6, "nobody sees far in fog")
+		else:
+			check(cycle.rain < 0.05 and not cycle._drops.emitting, "the sky clears up")
+	survivor.light_on = false
+	survivor.switch_light()
+	check(survivor.light_on, "the flashlight switches on")
+	survivor.switch_light()
+
+
+func _test_tent() -> void:
+	print("Tent")
+	var survivor := _stage.player.survivor
+	var ground := _open_ground()
+	await settle(ground[0], ground[1])
+	for needed in [["wood", 4], ["leaves", 12], ["rope", 3]]:
+		survivor.inventory.add(needed[0], needed[1])
+	var recipe: Dictionary = Recipes.ALL.filter(func(r: Dictionary) -> bool: return r["makes"] == "tent")[0]
+	check(survivor.why_not_craft(recipe) == "", "a tent can be made from wood, leaves and rope")
+	if survivor.inventory.count("tent") == 0:
+		survivor.inventory.add("tent", 1)
+	check(survivor.place("tent"), "the tent is put up")
+	var tent := _stage.world.home as BuiltTent
+	check(tent != null, "it is the new home")
+	_stage.cycle.skip_to(23.0)
+	check(tent._prompt(survivor).begins_with("Sleep"), "at night you can sleep in it")
+	tent._use(survivor)
+	check(not _stage.world.is_night(), "and wake up in the morning")
+	_stage.respawn()
+	await ticks(5)
+	check(_stage.player.global_position.distance_to(tent.global_position) < 4.0, "you wake up at the tent after losing a life")
+	_stage.world.home = null
+
+
+func _clear_line_spot(distance: float) -> Vector3:
+	var from := _stage.player.global_position
+	for i in 48:
+		var at := _stage.world.ground(from + Vector3.FORWARD.rotated(Vector3.UP, i * TAU / 48.0) * distance)
+		if _stage.world.is_free(at, 0.6, 0.8) and _stage.world.enemies.clear_line(from + Vector3.UP * 1.2, at + Vector3.UP * 1.2):
+			return at
+	return Vector3.INF
+
+
+func _lone_enemy(kind: String, distance: float) -> Enemy:
+	var force := _stage.world.enemies
+	for enemy in force.enemies.duplicate():
+		force.remove(enemy)
+	await settle(_stage.spawn_point(), _stage.spawn_point() + Vector3.FORWARD)
+	_stage.player.vitals.health = 100.0
+	force.process_mode = Node.PROCESS_MODE_INHERIT
+	var at := _clear_line_spot(distance)
+	var enemy := force.spawn(kind, at)
+	enemy.roam = 0.5
+	var to := _stage.player.global_position - at
+	enemy._heading = atan2(-to.x, -to.z)
+	enemy.home = at
+	return enemy
+
+
+func _test_enemy_sight() -> void:
+	print("Enemies look and listen")
+	var player := _stage.player
+	player.survivor.light_on = false
+	var times: Array[int] = []
+	for stance in [PlayerController.Stance.STAND, PlayerController.Stance.PRONE]:
+		var enemy := await _lone_enemy("soldier", 24.0)
+		player.set_stance(stance)
+		var count := 0
+		while not enemy.is_fighting() and count < 360:
+			enemy._goal = Vector3.INF
+			enemy._goal_wait = 9.0
+			enemy.state = Enemy.State.PATROL
+			await ticks(1)
+			count += 1
+		times.append(count)
+	check(times[0] < 240 and times[1] >= 360, "a standing player is seen at 24 m, a lying one is not (%d, %d ticks)" % times)
+	player.set_stance(PlayerController.Stance.STAND)
+	var enemy := await _lone_enemy("soldier", 24.0)
+	enemy._heading += PI
+	_stage.world.loud_noise(player.global_position, 60.0)
+	check(enemy.state == Enemy.State.SEARCH, "a shot makes them come and look")
+
+
+func _test_enemy_fight() -> void:
+	print("Fighting enemies")
+	var player := _stage.player
+	player.survivor.worn.clear()
+	var enemy := await _lone_enemy("soldier", 16.0)
+	enemy.hear(player.global_position)
+	var wounds := {"hits": 0}
+	player.survivor.hit_taken.connect(func(_from: Vector3) -> void: wounds["hits"] += 1)
+	for i in 1500:
+		player.vitals.health = maxf(player.vitals.health, 60.0)
+		await ticks(1)
+		if wounds["hits"] >= 2:
+			break
+	check(wounds["hits"] >= 2, "a soldier shoots back and hits a player who stands still")
+	enemy = await _lone_enemy("soldier", 14.0)
+	enemy.set_physics_process(false)
+	var from := player.global_position + Vector3.UP * 1.5
+	var hit := _stage.world.ray_hit(from, (enemy.global_position + Vector3.UP * 1.63 - from).normalized(), 60.0)
+	check(hit.get("animal") == enemy and hit["head"], "a shot at the head is a headshot")
+	var miss := _stage.world.ray_hit(from, (enemy.global_position + Vector3.UP * 2.3 - from).normalized(), 60.0)
+	check(miss.is_empty() or miss["animal"] != enemy, "a shot over the head misses")
+	player.survivor.inventory.add("ak47", 1)
+	player.survivor.hold("ak47")
+	player.survivor.mags["ak47"] = 30
+	var kills := _stage.world.enemies.kills
+	for i in 500:
+		player.input.aim_held = true
+		player.input.attack_held = i > 40
+		var rig := player.camera_rig
+		var to := (enemy.global_position + Vector3.UP * 1.1 - rig.camera.global_position).normalized()
+		rig.yaw = atan2(-to.x, -to.z)
+		rig.pitch = asin(to.y)
+		await ticks(1)
+		if enemy.is_dead():
+			break
+	player.input.release_hands()
+	check(enemy.is_dead() and _stage.world.enemies.kills == kills + 1, "the AK-47 beats a soldier")
+	var ammo := false
+	for thing in _stage.world.loot_near(enemy.global_position, 3.0):
+		ammo = ammo or thing.item == "medium_ammo"
+	check(ammo, "the soldier drops ammunition")
+
+
+func _test_camps() -> void:
+	print("Enemy camps")
+	var fresh := EnemyForce.new()
+	check(_stage.outposts.size() == 3 and _stage.world.outposts == _stage.outposts, "there are three enemy camps")
+	var spawn := _stage.spawn_point()
+	for outpost in _stage.outposts:
+		check(outpost.distance_to(spawn) > 40.0 and _stage.terrain.shore_distance(outpost.x, outpost.z) > 5.0, "camp %.0f m from the start on dry land" % outpost.distance_to(spawn))
+	fresh.free()
+	var enemy := await _lone_enemy("leader", 20.0)
+	enemy.key_holder = true
+	enemy.set_physics_process(false)
+	check(_stage.world.nearest_key(spawn).distance_to(enemy.home) < 0.1, "the goal points at the leader with the key")
+	enemy.take_damage(1000.0, spawn)
+	var key := _stage.world.nearest_key(spawn)
+	check(key.distance_to(enemy.global_position) < 3.0, "the leader drops the gate key")
+
+
+func _test_gate() -> void:
+	print("The gate")
+	var world := _stage.world
+	var gate := world.gate
+	var player := _stage.player
+	var survivor := player.survivor
+	for enemy in world.enemies.enemies.duplicate():
+		world.enemies.remove(enemy)
+	world.enemies.process_mode = Node.PROCESS_MODE_INHERIT
+	await settle(gate.front() + Vector3(0, 0.1, 0), gate.global_position)
+	check(player.global_position.distance_to(gate.front()) < 1.5, "the gate can be reached")
+	survivor.inventory.remove("gate_key", survivor.inventory.count("gate_key"))
+	survivor.inventory.add("gate_key", 2)
+	check(not gate.start(survivor) and survivor.inventory.count("gate_key") == 2, "two keys are not enough")
+	survivor.inventory.add("gate_key", 1)
+	player.teleport(gate.front(), gate.global_position)
+	Input.action_press("move_forward")
+	await ticks(120)
+	release()
+	check(gate.to_local(player.global_position).z < 0.6, "the closed gate stops the player")
+	var passed := {"count": 0}
+	gate.passed.connect(func() -> void: passed["count"] += 1)
+	check(gate.start(survivor) and gate.state == Gate.State.OPENING, "three keys start the motor")
+	player.teleport(gate.front(), gate.global_position)
+	var most := 0
+	for i in 60 * 84:
+		player.vitals.health = 100.0
+		if i % 60 == 0:
+			most = maxi(most, world.enemies.alive())
+		await get_tree().physics_frame
+		if gate.commander and i % 400 == 0:
+			for enemy in world.enemies.enemies.duplicate():
+				if not enemy.is_dead() and enemy != gate.commander:
+					enemy.take_damage(1000.0, player.global_position)
+	check(most >= 6 and gate.commander != null, "enemies attack in waves (up to %d at once), with a commander" % most)
+	check(gate.state == Gate.State.OPENING, "the gate waits for the commander's defeat")
+	gate.commander.take_damage(5000.0, player.global_position)
+	await ticks(200)
+	check(gate.state == Gate.State.OPEN and gate._slide == 1.0, "then it opens")
+	for enemy in world.enemies.enemies.duplicate():
+		world.enemies.remove(enemy)
+	player.teleport(gate.front(), gate.global_position)
+	Input.action_press("move_forward")
+	await ticks(240)
+	release()
+	check(passed["count"] == 1, "walking through completes the stage")
+
+
+func _test_campaign() -> void:
+	print("Next stage")
+	var survivor := _stage.player.survivor
+	survivor.inventory.add("bandage", 1)
+	var bandages := survivor.inventory.count("bandage")
+	Campaign.reached = 0
+	Campaign.complete(survivor)
+	Campaign.reached = 0
+	Campaign.loadout = {}
+	Campaign.load_from_disk()
+	check(Campaign.reached == 1 and not Campaign.loadout.is_empty(), "progress is saved")
+	Campaign.start(1)
+	var next: ForestStage = load("res://scenes/world/forest_stage.tscn").instantiate()
+	_stage.queue_free()
+	await ticks(3)
+	add_child(next)
+	await next.build(func(_v: float, _s: String) -> void: pass)
+	_stage = next
+	check(next.player.survivor.inventory.count("bandage") == bandages, "the bag comes along to %s" % Campaign.title())
+	check(next.cycle.snow == 1.0 and next.player.survivor.air_temperature() < 36.0, "it is colder there")
+	check(next.world.enemies.enemies.size() > 15, "%d enemies wait" % next.world.enemies.enemies.size())
+	var dry := true
+	for outpost in next.outposts + ([next.gate_at] as Array[Vector3]):
+		dry = dry and next.terrain.shore_distance(outpost.x, outpost.z) > 5.0
+	check(dry, "camps and gate stand on dry land")
+	DirAccess.remove_absolute(Campaign.path)
+	Campaign.start(0)

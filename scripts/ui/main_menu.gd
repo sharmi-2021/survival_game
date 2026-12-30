@@ -76,8 +76,13 @@ func _build_menu() -> void:
 	gap.custom_minimum_size.y = 14
 	_menu.add_child(gap)
 
-	_play = UiKit.button("Play: Danger Forest", _on_play, true)
-	_menu.add_child(_play)
+	for index in range(Campaign.reached, -1, -1):        # the furthest stage first
+		var newest := index == Campaign.reached
+		var name_: String = Campaign.STAGES[index]["name"]
+		var button := UiKit.button(("Continue: %s" if index > 0 else "Play: %s") % name_, func() -> void: _on_play(index), newest)
+		_menu.add_child(button)
+		if newest:
+			_play = button
 	_menu.add_child(UiKit.button("Settings", _on_settings))
 	if not OS.has_feature("web") and not OS.has_feature("mobile"):
 		_menu.add_child(UiKit.button("Quit", get_tree().quit))
@@ -99,7 +104,7 @@ func _build_menu() -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(button)
 
-	var version := UiKit.label("Survival update  ·  v%s" % ProjectSettings.get_setting("application/config/version"), 15, UiKit.MUTED)
+	var version := UiKit.label("Night update  ·  v%s" % ProjectSettings.get_setting("application/config/version"), 15, UiKit.MUTED)
 	version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	version.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	version.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -110,7 +115,8 @@ func _build_menu() -> void:
 	add_child(version)
 
 
-func _on_play() -> void:
+func _on_play(index: int) -> void:
+	Campaign.start(index)
 	var fade := create_tween()
 	fade.tween_property(_music, "volume_db", -40.0, 0.4)
 	SceneLoader.go_to(SceneLoader.FOREST_STAGE)

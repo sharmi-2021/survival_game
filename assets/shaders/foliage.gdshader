@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, specular_disabled;
+#include "res://assets/shaders/night.gdshaderinc"
 // Leaves, needles, ferns and grass. Vertex colour: R sway, G occlusion, B phase.
 uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec3 tint : source_color = vec3(1.0);
@@ -37,10 +38,11 @@ void fragment() {
 	float mip = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
 	ALPHA = c.a * (1.0 + mip * 0.28); // keeps far leaves from thinning out
 	ALPHA_SCISSOR_THRESHOLD = 0.42;
-	ALBEDO = c.rgb * tint * hue * shade;
+	ALBEDO = mix(c.rgb * tint * hue, vec3(0.66, 0.72, 0.80), weather.z * 0.62) * shade;
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;
 	}
 	ROUGHNESS = 0.9;
 	BACKLIGHT = translucency * c.rgb * 2.2 * shade;
+	EMISSION = ALBEDO * lamps(VERTEX, NORMAL, INV_VIEW_MATRIX);
 }

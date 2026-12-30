@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://assets/shaders/night.gdshaderinc"
 uniform sampler2D tex_noise : filter_linear_mipmap, repeat_enable;
 
 void fragment() {
@@ -13,4 +14,5 @@ void fragment() {
 	ALBEDO = mix(vec3(0.17, 0.25, 0.25), vec3(0.86, 0.90, 0.92), white);
 	ROUGHNESS = 0.35;
 	ALPHA = edge * mix(0.72, 0.97, white) * smoothstep(0.0, 0.05, UV.y);
+	EMISSION = ALBEDO * lamps(VERTEX, NORMAL, INV_VIEW_MATRIX);
 }

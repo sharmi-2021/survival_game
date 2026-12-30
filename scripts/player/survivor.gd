@@ -25,6 +25,7 @@ var craft_time := 0.0
 var done_events: Dictionary[String, int] = {}
 var mags: Dictionary[String, int] = {}    ## Shots in the magazine of each gun.
 var worn: Dictionary[String, String] = {}  ## Place on the body -> equipment.
+var light_on := false                 ## Flashlight.
 
 var _place_next := false              ## Put the campfire down as soon as it is made.
 var _cook_all := false                ## Go on until nothing raw is left.
@@ -43,6 +44,7 @@ func _ready() -> void:
 	input.belt_pressed.connect(select_belt)
 	input.belt_step.connect(cycle_belt)
 	input.quick_pressed.connect(quick)
+	input.light_pressed.connect(switch_light)
 	vitals.hurt.connect(_on_hurt)
 	vitals.collapsed.connect(_on_collapsed)
 
@@ -52,16 +54,69 @@ func _physics_process(delta: float) -> void:
 		return
 	var at := body.global_position
 	var warm := held == "torch" or world.fire_distance(at) < Campfire.WARM_RANGE
-	vitals.tick(delta, {"running": body.is_running(), "water_depth": body.water_depth, "warm": warm})
+	vitals.tick(delta, {"running": body.is_running(), "water_depth": body.water_depth, "warm": warm, "air": air_temperature()})
 	_tick_craft(delta)
+
+
+## The air around the player. Clothes and armour keep a little warmth.
+func air_temperature() -> float:
+	if world.cycle == null:
+		return Vitals.NORMAL_TEMPERATURE
+	return world.cycle.air_temperature() - float(Campaign.info()["cold"]) + (0.4 if worn.has("body") else 0.0)
+
+
+## Everything that goes along to the next stage or into a save.
+func to_dictionary() -> Dictionary:
+	return {"items": inventory.slots.duplicate(true), "belt": belt.duplicate(), "mags": mags.duplicate(), "worn": worn.duplicate(), "vitals": vitals.to_dictionary()}
+
+
+func from_dictionary(data: Dictionary) -> void:
+	for place: String in data.get("worn", {}):
+		if ItemDb.ITEMS.has(data["worn"][place]):
+			worn[place] = data["worn"][place]
+			_apply_worn(place)
+	for slot: Dictionary in data.get("items", []):
+		if ItemDb.ITEMS.has(slot.get("id", "")):
+			inventory.add(slot["id"], int(slot.get("count", 1)))
+	for gun: String in data.get("mags", {}):
+		mags[gun] = int(data["mags"][gun])
+	for i in mini(BELT_SLOTS, (data.get("belt", []) as Array).size()):
+		var id: String = data["belt"][i]
+		belt[i] = id if id == "" or inventory.count(id) > 0 else ""
+	vitals.lives = clampi(int(data.get("vitals", {}).get("lives", 0)), Vitals.START_LIVES, Vitals.MAX_LIVES)
+	for i in BELT_SLOTS:
+		if belt[i] != "":
+			belt_index = i
+			hold(belt[i])
+			break
+	held_changed.emit()
 
 
 ## How far animals notice this player, as a share of their hearing range.
 func noise() -> float:
 	var speed := body.horizontal_speed()
+	var low: float = [1.0, 0.6, 0.4][body.stance]
 	if speed < 0.4:
-		return 0.45
-	return 0.75 if speed < 3.0 else 1.25
+		return 0.45 * low
+	return 0.75 * low if speed < 3.0 else 1.25
+
+
+## How far away enemies can see this player, as a share of their sight.
+func visibility() -> float:
+	var seen: float = [1.0, 0.62, 0.36][body.stance]
+	if body.is_running():
+		seen *= 1.2
+	if world and world.darkness() > 0.3 and (light_on or held == "torch"):
+		seen *= 2.2
+	return seen
+
+
+func switch_light() -> void:
+	if vitals.is_down:
+		return
+	light_on = not light_on
+	world.play("click", body.global_position, -8.0)
+	note("light")
 
 
 func note(event: String) -> void:

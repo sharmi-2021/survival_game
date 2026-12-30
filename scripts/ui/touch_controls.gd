@@ -53,6 +53,9 @@ func button_rects() -> Dictionary:
 		"aim": Rect2(size.x - m.x - 74, size.y - m.y - 230, 74, 74),
 		"jump": Rect2(size.x - m.x - 74, size.y - m.y - 142, 74, 74),
 		"run": Rect2(size.x - m.x - 152, size.y - m.y - 78, 68, 68),
+		"sit": Rect2(size.x - m.x - 66, size.y - m.y - 58, 60, 60),
+		"lie": Rect2(size.x - m.x - 344, size.y - m.y - 159, 60, 60),
+		"light": Rect2(size.x - m.x - 210, m.y, 58, 58),
 		"reload": Rect2(size.x - m.x - 276, size.y - m.y - 160, 62, 62),
 		"use": Rect2(size.x - m.x - 296, size.y - m.y - 258, 84, 84),
 		"pause": Rect2(size.x - m.x - 58, m.y, 58, 58),
@@ -69,6 +72,8 @@ func _is_shown(button: String) -> bool:
 			return player.interactor.target != null and player.interactor.target.item == ""
 		"aim":
 			return player.combat.is_ranged()
+		"light":
+			return player.survivor.light_on or player.survivor.world.darkness() > 0.3
 		"reload":
 			return player.combat.is_gun()
 	return true
@@ -182,6 +187,15 @@ func _button_down(button: String) -> void:
 		"aim":                               # a tap switches the sights on and off
 			if player and player.input.enabled:
 				player.input.aim_held = not player.input.aim_held
+		"sit":
+			if player:
+				player.input.stance_pressed.emit(PlayerController.Stance.CROUCH)
+		"lie":
+			if player:
+				player.input.stance_pressed.emit(PlayerController.Stance.PRONE)
+		"light":
+			if player:
+				player.input.light_pressed.emit()
 		"reload":
 			if player:
 				player.survivor.quick("reload")
@@ -249,7 +263,7 @@ func _process(_delta: float) -> void:
 		return
 	if player.input.aim_held and not player.combat.is_ranged():
 		player.input.aim_held = false
-	var now := [player.interactor.target, player.survivor.held, player.input.aim_held]
+	var now := [player.interactor.target, player.survivor.held, player.input.aim_held, player.stance, player.survivor.light_on, _is_shown("light")]
 	if now != _drawn_for:
 		_drawn_for = now
 		queue_redraw()
@@ -271,10 +285,23 @@ func _draw() -> void:
 		var rect: Rect2 = rects[button]
 		var c := rect.get_center()
 		var r := rect.size.x * 0.5
-		var on: bool = button in pressed or (button == "run" and _run_locked) or (button == "aim" and player != null and player.input.aim_held)
+		var on: bool = button in pressed or _is_on(button) or (button == "run" and _run_locked) or (button == "aim" and player != null and player.input.aim_held)
 		draw_circle(c, r, Color(UiKit.EMBER, 0.75) if on else Color(0, 0, 0, 0.34))
 		draw_arc(c, r, 0, TAU, 48, Color(UiKit.BONE, 0.6), 2.0, true)
 		_draw_icon(button, c, r * 0.40)
+
+
+func _is_on(button: String) -> bool:
+	if player == null:
+		return false
+	match button:
+		"sit":
+			return player.stance == PlayerController.Stance.CROUCH
+		"lie":
+			return player.stance == PlayerController.Stance.PRONE
+		"light":
+			return player.survivor.light_on
+	return false
 
 
 func _draw_icon(button: String, c: Vector2, r: float) -> void:
@@ -287,6 +314,20 @@ func _draw_icon(button: String, c: Vector2, r: float) -> void:
 			for k in 2:
 				var x := (k - 0.75) * r * 1.1
 				draw_polyline([c + Vector2(x, -r * 0.8), c + Vector2(x + r * 0.8, 0), c + Vector2(x, r * 0.8)], color, 5.0, true)
+		"sit":                             # a person sitting on one knee
+			draw_circle(c + Vector2(-r * 0.05, -r * 0.95), r * 0.34, color)
+			draw_line(c + Vector2(-r * 0.1, -r * 0.45), c + Vector2(-r * 0.3, r * 0.4), color, r * 0.42, true)
+			draw_polyline([c + Vector2(-r * 0.25, r * 0.4), c + Vector2(r * 0.55, r * 0.15), c + Vector2(r * 0.55, r * 1.0)], color, r * 0.3, true)
+			draw_line(c + Vector2(-r * 0.35, r * 0.95), c + Vector2(r * 0.2, r * 0.95), color, r * 0.28, true)
+		"lie":                             # a person lying flat
+			draw_circle(c + Vector2(r * 0.95, -r * 0.05), r * 0.34, color)
+			draw_line(c + Vector2(r * 0.5, r * 0.2), c + Vector2(-r * 0.3, r * 0.32), color, r * 0.44, true)
+			draw_line(c + Vector2(-r * 0.3, r * 0.34), c + Vector2(-r * 1.25, r * 0.42), color, r * 0.28, true)
+			draw_line(c + Vector2(-r * 1.2, r * 0.85), c + Vector2(r * 1.2, r * 0.85), Color(color, 0.5), 3.0, true)
+		"light":
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 1.0, -r * 0.24), c + Vector2(-r * 0.1, -r * 0.24), c + Vector2(r * 0.3, -r * 0.5), c + Vector2(r * 0.3, r * 0.5), c + Vector2(-r * 0.1, r * 0.24), c + Vector2(-r * 1.0, r * 0.24)]), color)
+			for k in 3:
+				draw_line(c + Vector2(r * 0.55, (k - 1) * r * 0.35), c + Vector2(r * 1.1, (k - 1) * r * 0.75), color, 3.0, true)
 		"attack_left":
 			_draw_bullet(c, r)
 		"aim":

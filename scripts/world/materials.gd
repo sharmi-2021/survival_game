@@ -31,7 +31,7 @@ static func for_surface(surface_name: String, far := false) -> Material:
 
 
 ## Skin, clothes and gear of survivor.glb.
-static func survivor(surface_name: String) -> Material:
+static func survivor(surface_name: String, outfit := Color.WHITE) -> Material:
 	var look := {"roughness": 0.9, "brightness": 1.9}
 	match surface_name:
 		"Skin":
@@ -44,7 +44,11 @@ static func survivor(surface_name: String) -> Material:
 			look = {"roughness": 0.92, "brightness": 2.0}
 		"Leather":
 			look["roughness"] = 0.6
-	return _shader("survivor_" + surface_name, "survivor", {}, look)
+	var key := "survivor_" + surface_name
+	if outfit != Color.WHITE and not surface_name in ["Skin", "Eye"]:
+		key += outfit.to_html()
+		look["tint"] = Vector3(outfit.r, outfit.g, outfit.b)
+	return _shader(key, "survivor", {}, look)
 
 
 static func terrain() -> Material:

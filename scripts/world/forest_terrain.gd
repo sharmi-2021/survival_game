@@ -16,6 +16,7 @@ const LAKE_Z := 100.0
 const LAKE_RADIUS := 25.0
 const NO_WATER := -INF
 
+var bends := Vector4(14.0, 0.026, 0.6, 7.0)     ## Shape of the river, from Campaign.
 var _hills := FastNoiseLite.new()
 var _detail := FastNoiseLite.new()
 var _ridges := FastNoiseLite.new()
@@ -46,7 +47,7 @@ func _configure(noise: FastNoiseLite, noise_seed: int, frequency: float, octaves
 # --- River and lake -----------------------------------------------------------
 
 func river_x(z: float) -> float:
-	return 14.0 * sin(z * 0.026 + 0.6) + 7.0 * sin(z * 0.061)
+	return bends.x * sin(z * bends.y + bends.z) + bends.w * sin(z * 0.061)
 
 
 func river_half_width(z: float) -> float:

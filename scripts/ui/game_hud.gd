@@ -16,6 +16,7 @@ var _survival: SurvivalHud
 var _bag: BagPanel
 var _big_map: MapPanel
 var _down: Control
+var _done: Control
 var _was_captured := false
 
 
@@ -82,11 +83,12 @@ func _on_stage_built() -> void:
 	survivor.open_requested.connect(open_bag)
 	survivor.rested.connect(_fade_through_black)
 	stage.player.vitals.collapsed.connect(_on_collapsed)
+	stage.world.gate.passed.connect(_on_stage_done)
 	_root.show()
 	if not GameSettings.use_touch_controls():
 		if not OS.has_feature("web"):
 			_capture_mouse()
-		_hint.text = "Click to look   ·   WASD move   ·   Shift run   ·   Left mouse shoot   ·   Right mouse aim   ·   R reload   ·   E take   ·   Tab bag   ·   M map"
+		_hint.text = "Click to look   ·   WASD move   ·   Shift run   ·   Left mouse shoot   ·   Right mouse aim   ·   R reload   ·   E take   ·   V sit   ·   Z lie down   ·   T light   ·   Tab bag   ·   M map"
 	else:
 		_hint.text = ""
 	_show_title()
@@ -100,7 +102,7 @@ func _show_title() -> void:
 	box.offset_top = -150
 	box.offset_bottom = -150
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for entry: Array in [["Danger Forest", 60], ["Find food, craft tools and survive", 22]]:
+	for entry: Array in [[Campaign.info()["name"], 60], [Campaign.info()["about"], 22]]:
 		var line := UiKit.title(entry[0], entry[1]) if entry[1] > 30 else UiKit.label(entry[0], entry[1])
 		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		line.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.75))
@@ -131,7 +133,7 @@ func _process(_delta: float) -> void:
 		_fps.text = "%d fps" % Engine.get_frames_per_second()
 	# A browser releases the mouse on Esc by itself, without a key event.
 	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
-	if _was_captured and not captured and _pause == null and _bag == null and _big_map == null and _down == null and OS.has_feature("web"):
+	if _was_captured and not captured and _pause == null and _bag == null and _big_map == null and _down == null and _done == null and OS.has_feature("web"):
 		pause()
 	_was_captured = captured
 
@@ -147,7 +149,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.is_action_pressed(&"pause") or event.is_action_pressed(&"map"):
 			close_map()
 			get_viewport().set_input_as_handled()
-	elif _down:
+	elif _down or _done:
 		pass
 	elif event.is_action_pressed(&"map") and _pause == null:
 		open_map()
@@ -176,7 +178,7 @@ func _notification(what: int) -> void:
 
 ## The world keeps running while the bag is open, as it will in multiplayer.
 func open_bag(chest: SupplyChest = null, cooking := false) -> void:
-	if _bag or _big_map or _pause or _down or stage.player.vitals.is_down:
+	if _bag or _big_map or _pause or _down or _done or stage.player.vitals.is_down:
 		return
 	stage.player.input.enabled = false
 	_touch.release_all()
@@ -206,7 +208,7 @@ func close_bag() -> void:
 
 
 func open_map() -> void:
-	if _bag or _big_map or _pause or _down or stage.player.vitals.is_down:
+	if _bag or _big_map or _pause or _down or _done or stage.player.vitals.is_down:
 		return
 	stage.player.input.enabled = false
 	_touch.release_all()
@@ -271,7 +273,7 @@ func _on_collapsed(cause: String) -> void:
 	why += "You have %d %s left." % [lives, "life" if lives == 1 else "lives"] if lives > 0 else "All your lives are gone."
 	box.add_child(UiKit.label(why, 20, UiKit.MUTED))
 	if lives > 0:
-		box.add_child(UiKit.button("Wake up at the camp", wake_up, true))
+		box.add_child(UiKit.button("Wake up at your tent" if is_instance_valid(stage.world.home) else "Wake up at the camp", wake_up, true))
 	else:
 		box.add_child(UiKit.button("Start again", func() -> void: SceneLoader.go_to(SceneLoader.FOREST_STAGE), true))
 		box.add_child(UiKit.button("Main menu", func() -> void: SceneLoader.go_to(SceneLoader.MAIN_MENU)))
@@ -279,11 +281,62 @@ func _on_collapsed(cause: String) -> void:
 	_down.create_tween().tween_property(_down, "modulate:a", 1.0, 0.8).set_delay(1.0)
 
 
+## The survivor walked through the gate.
+func _on_stage_done() -> void:
+	close_bag()
+	close_map()
+	_touch.release_all()
+	_was_captured = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	stage.player.input.enabled = false
+	stage.is_built = false                 # stops the clock
+	stage.world.enemies.give_truce(INF)
+	Campaign.complete(stage.player.survivor)
+	stage.world.play("level", stage.player.global_position, 0.0)
+	_overlay.hide()
+	_done = Control.new()
+	_done.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_root.add_child(_done)
+	var dim := ColorRect.new()
+	dim.color = Color(UiKit.INK, 0.78)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_done.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_done.add_child(center)
+	var box := VBoxContainer.new()
+	box.custom_minimum_size.x = 440
+	box.add_theme_constant_override("separation", 14)
+	center.add_child(box)
+	box.add_child(UiKit.title("Stage %d complete" % (Campaign.stage + 1), 52))
+	var time := int(stage.seconds)
+	box.add_child(UiKit.label("You got out of the %s in %d:%02d and beat %d enemies." % [Campaign.info()["name"], time / 60, time % 60, stage.world.enemies.kills], 20, UiKit.MUTED))
+	var first: Button
+	if Campaign.has_next():
+		var next: Dictionary = Campaign.STAGES[Campaign.stage + 1]
+		box.add_child(UiKit.label("Next: %s. %s. You keep your bag and your weapons." % [next["name"], next["about"]], 20))
+		first = UiKit.button("Go on to %s" % next["name"], func() -> void:
+			Campaign.start(Campaign.stage + 1)
+			SceneLoader.go_to(SceneLoader.FOREST_STAGE), true)
+	else:
+		box.add_child(UiKit.label("This was the last stage so far. More stages are being built.", 20))
+		first = UiKit.button("Play this stage again", func() -> void: SceneLoader.go_to(SceneLoader.FOREST_STAGE), true)
+	for label: Control in box.get_children():
+		if label is Label:
+			(label as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(first)
+	box.add_child(UiKit.button("Main menu", func() -> void: SceneLoader.go_to(SceneLoader.MAIN_MENU)))
+	first.grab_focus.call_deferred()
+	_done.modulate.a = 0.0
+	_done.create_tween().tween_property(_done, "modulate:a", 1.0, 0.8)
+
+
 func wake_up() -> void:
 	if _down == null or not stage.player.survivor.stand_up():
 		return
 	_down.queue_free()
 	_down = null
+	stage.world.enemies.give_truce(12.0)
 	stage.respawn()
 	if not GameSettings.use_touch_controls():
 		_capture_mouse()
@@ -294,7 +347,7 @@ func _capture_mouse() -> void:
 
 
 func pause() -> void:
-	if _pause or _down:
+	if _pause or _down or _done:
 		return
 	close_bag()
 	close_map()

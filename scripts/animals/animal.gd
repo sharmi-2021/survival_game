@@ -30,6 +30,8 @@ var herd := 0
 
 var _info: Dictionary
 var _animations: AnimationPlayer
+var _skip := 0
+var _saved_time := 0.0
 var _heading := 0.0
 var _speed := 0.0
 var _want_speed := 0.0
@@ -55,6 +57,7 @@ func _ready() -> void:
 		for i in mesh.mesh.get_surface_count():
 			mesh.mesh.surface_set_material(i, Materials.survivor("Fur"))
 	_animations = model.find_children("*", "AnimationPlayer", true, false)[0]
+	_animations.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	for clip: String in ["idle", "graze", "walk", "run"]:
 		_animations.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	_animations.playback_default_blend_time = 0.22
@@ -84,6 +87,14 @@ func _set_state(next: State, seconds := 0.0) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_saved_time += delta
+	_skip -= 1
+	if _skip > 0:
+		return
+	delta = _saved_time
+	_saved_time = 0.0
+	_skip = wildlife.pace_at(global_position)
+	_animations.advance(delta)
 	if state == State.DEAD:
 		return
 	_state_time -= delta

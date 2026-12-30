@@ -11,12 +11,12 @@ const NAMES_FROM := 2.2              ## Zoom from which guns and gear show their
 const TAP := 9.0                     ## Pixels a finger may slip and still tap.
 const ROWS: Array[Array] = [
 	["Animals", ["deer", "boar", "rabbit", "wolf"]],
-	["Equipment", ["helmet", "vest", "big_pack", "medkit", "matches"]],
+	["Equipment", ["helmet", "vest", "big_pack", "tent", "medkit", "matches"]],
 	["Guns", ["ak47", "m4", "assault_rifle", "machine_gun", "smg", "mp40", "sniper", "svd", "rifle", "shotgun", "double_barrel", "revolver"]],
 	["Ammo", ["light_ammo", "medium_ammo", "shell", "cartridge"]],
-	["Food and places", ["canned_food", "energy_drink", "water", "camp", "chest", "drop"]],
+	["Food and places", ["canned_food", "energy_drink", "water", "camp", "chest", "drop", "enemy_camp", "gate"]],
 ]
-const PLACES := {"water": "Water", "camp": "Camp", "chest": "Chest", "drop": "Supply drop"}
+const PLACES := {"water": "Water", "camp": "Camp", "chest": "Chest", "drop": "Supply drop", "enemy_camp": "Enemy camp", "gate": "Gate"}
 
 var survivor: Survivor
 var hud: SurvivalHud
@@ -147,6 +147,10 @@ func _draw_picture(on: Control, what: String) -> void:
 	elif what == "water":
 		on.draw_circle(middle + Vector2(0, 3), 8.0, Color("4d9fce"))
 		on.draw_colored_polygon(PackedVector2Array([middle + Vector2(-7, 0), middle + Vector2(0, -13), middle + Vector2(7, 0)]), Color("4d9fce"))
+	elif what == "enemy_camp":
+		Minimap.draw_skull(on, middle, 11.0)
+	elif what == "gate":
+		on.draw_texture_rect(ItemDb.icon("gate_key"), Rect2(Vector2.ZERO, on.size), false)
 	else:
 		on.draw_texture_rect(ItemDb.icon("shelter" if what == "camp" else "storage_box"), Rect2(Vector2.ZERO, on.size), false)
 
@@ -318,6 +322,16 @@ func _draw_map() -> void:
 			var radius := 9.0 if animal.kind == _wanted else 6.0
 			_map.draw_circle(to_screen(animal.global_position), radius + 2.0, Color(0, 0, 0, 0.8))
 			_map.draw_circle(to_screen(animal.global_position), radius, Minimap.ANIMAL[animal.kind])
+	for i in world.outposts.size():
+		Minimap.draw_skull(_map, to_screen(world.outposts[i]), 9.0)
+		_label(to_screen(world.outposts[i]) + Vector2(0, 32), "Enemy camp")
+	if world.gate:
+		_picture(to_screen(world.gate.global_position), "gate_key", 11.0)
+		_label(to_screen(world.gate.global_position) + Vector2(0, 34), "Gate")
+	for enemy in world.enemies.enemies:
+		if enemy.is_fighting():
+			_map.draw_circle(to_screen(enemy.global_position), 7.0, Color(0, 0, 0, 0.8))
+			_map.draw_circle(to_screen(enemy.global_position), 5.0, Minimap.ENEMY)
 	if goal:
 		SurvivalHud.draw_pin(_map, to_screen(goal.position()), 1.0)
 	var turn := Vector2.UP.rotated(-survivor.body.visual.rotation.y).angle()

@@ -1,10 +1,10 @@
 class_name ForestStage
 extends Node3D
-## Stage 1, Danger Forest. Builds the world in steps, then hands over control.
+## A stage. Builds the world in steps, then hands over control. Which one it is
+## comes from Campaign.
 
 signal built
 
-const WORLD_SEED := 2024
 const PLAYER_SCENE := preload("res://scenes/player/player.tscn")
 const SPAWN_Z := -8.0
 const VOID_Y := -20.0
@@ -12,6 +12,10 @@ const VOID_Y := -20.0
 var is_built := false
 var player: PlayerController
 var world: SurvivalWorld
+var cycle := SkyCycle.new()
+var outposts: Array[Vector3] = []
+var gate_at := Vector3.ZERO
+var seconds := 0.0                    ## Time played in this stage.
 
 @onready var terrain: ForestTerrain = $Terrain
 @onready var water: RiverWater = $Water
@@ -45,13 +49,18 @@ func camp_point() -> Vector3:
 func build(progress: Callable) -> void:
 	_show_world(false)
 	_apply_sun(GameSettings.preset())
+	add_child(cycle)
+	cycle.setup(sun, environment.environment, Campaign.info()["hour"], Campaign.info()["snow"])
+	cycle.running = false
 	var warmup := GraphicsWarmup.new()
 	add_child(warmup)
 	await warmup.run(func(done: float) -> void: progress.call(done * 0.4, "Preparing graphics"))
 
 	progress.call(0.40, "Shaping the land")
 	await get_tree().process_frame
-	terrain.setup(WORLD_SEED)
+	var info := Campaign.info()
+	terrain.bends = info["bends"]
+	terrain.setup(info["seed"])
 	await terrain.compute_heights()
 
 	var chunks := ForestTerrain.CELLS / ForestTerrain.CHUNK
@@ -75,10 +84,15 @@ func build(progress: Callable) -> void:
 		Vector3(spawn.x, spawn.z, 7.0),
 		Vector3(camp_at.x, camp_at.z, 8.0),
 	]
+	_find_sites()
+	for site in outposts:
+		clearings.append(Vector3(site.x, site.z, 10.0))
+	for z: float in [-2.0, 5.0, 13.0, 21.0]:
+		clearings.append(Vector3(gate_at.x, gate_at.z + z, 9.5))
 	for i in 6:   # an open strip along the bank, so the waterfall shows from the start
 		var z := lerpf(SPAWN_Z, ForestTerrain.FALL_Z + 8.0, i / 5.0)
 		clearings.append(Vector3(terrain.river_x(z) + 6.0, z, 9.0))
-	vegetation.setup(terrain, WORLD_SEED)
+	vegetation.setup(terrain, info["seed"])
 	await vegetation.place_trees(clearings)
 	progress.call(0.73, "Scattering stones and ferns")
 	await get_tree().process_frame
@@ -101,11 +115,18 @@ func build(progress: Callable) -> void:
 	world.visible = false
 	add_child(world)
 	move_child(world, players.get_index())
-	world.setup(terrain, vegetation, WORLD_SEED)
-	await world.populate(spawn, camp_at)
+	world.setup(terrain, vegetation, info["seed"])
+	world.cycle = cycle
+	cycle.world = world
+	cycle.night_fell.connect(world.enemies.on_night)
+	cycle.morning_came.connect(world.enemies.on_morning)
+	world.enemies.amount = info["enemies"]
+	world.enemies.skill = info["skill"]
+	await world.populate(spawn, camp_at, outposts, gate_at)
 
 	progress.call(0.96, "Waking up")
 	ambience.setup(terrain)
+	ambience.cycle = cycle
 	await get_tree().process_frame
 	_spawn_player()
 	# uncover the world piece by piece, so textures and meshes upload over several frames
@@ -117,6 +138,8 @@ func build(progress: Callable) -> void:
 	for i in 4:
 		await get_tree().physics_frame
 	await get_tree().process_frame
+	cycle.player = player
+	cycle.running = true
 	is_built = true
 	built.emit()
 
@@ -139,18 +162,60 @@ func _spawn_player() -> void:
 	player.terrain = terrain
 	players.add_child(player)
 	player.survivor.world = world
-	player.survivor.take_start_kit()
+	if Campaign.loadout.is_empty() or Campaign.stage == 0:
+		player.survivor.take_start_kit()
+	else:
+		player.survivor.from_dictionary(Campaign.loadout)
 	respawn()
 
 
+## Wakes the player up in the newest tent, or at the start.
 func respawn() -> void:
+	player.set_stance(PlayerController.Stance.STAND)
+	if world.home and is_instance_valid(world.home):
+		var door: Vector3 = (world.home as BuiltTent).door()
+		player.teleport(door + Vector3.UP * 0.1, door - world.home.global_basis.z * 5.0)
+		return
 	var at := spawn_point()
 	player.teleport(at, Vector3(terrain.river_x(ForestTerrain.FALL_Z), at.y, ForestTerrain.FALL_Z))
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
+	if is_built:
+		seconds += delta
 	if player and player.global_position.y < VOID_Y:
 		respawn()
+
+
+## Level places for the three outposts and the gate.
+func _find_sites() -> void:
+	var x := terrain.river_x(ForestTerrain.LAKE_Z)
+	outposts = [
+		_level_spot(Vector3(76.0, 0.0, -26.0), 16.0, 7.0),
+		_level_spot(Vector3(-80.0, 0.0, 30.0), 16.0, 7.0),
+		_level_spot(Vector3(x + 38.0, 0.0, ForestTerrain.LAKE_Z - 14.0), 16.0, 7.0),
+	]
+	gate_at = _level_spot(Vector3(48.0, 0.0, -108.0), 18.0, 7.5)
+
+
+func _level_spot(near: Vector3, search: float, radius: float) -> Vector3:
+	var best := near
+	var best_score := INF
+	for i in 160:
+		var out := Vector2.from_angle(i * 2.39996) * search * sqrt(i / 160.0)
+		var at := Vector3(near.x + out.x, 0.0, near.z + out.y)
+		if terrain.shore_distance(at.x, at.z) < radius + 3.0:
+			continue
+		var middle := terrain.height_at(at.x, at.z)
+		var score := out.length() * 0.03
+		for k in 12:
+			var spot := Vector2.from_angle(k * TAU / 12.0) * radius * (0.55 if k % 2 else 1.0)
+			score += absf(terrain.height_at(at.x + spot.x, at.z + spot.y) - middle)
+		if score < best_score:
+			best_score = score
+			best = at
+	best.y = terrain.height_at(best.x, best.z)
+	return best
 
 
 func _build_camp(at: Vector3) -> void:

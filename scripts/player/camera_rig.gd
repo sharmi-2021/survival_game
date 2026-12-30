@@ -10,7 +10,6 @@ const PITCH_MIN := deg_to_rad(-68.0)
 const PITCH_MAX := deg_to_rad(38.0)
 const ZOOM_MIN := 1.7
 const ZOOM_MAX := 6.0
-const EYE_HEIGHT := 1.52
 const SHOULDER := 0.38
 const FOV := 66.0
 const RUN_FOV := 73.0
@@ -31,6 +30,7 @@ var scoped := false                  ## Looking through a scope: the camera sits
 var _target: PlayerController
 var _zoom_now := 3.6
 var _height := 0.0
+var _eye := 1.52
 
 @onready var arm: SpringArm3D = $SpringArm3D
 @onready var camera: Camera3D = $SpringArm3D/Camera3D
@@ -100,6 +100,7 @@ func _process(delta: float) -> void:
 	if absf(_height - at.y) > 1.2:
 		_height = at.y + signf(_height - at.y) * 1.2
 	at.y = _height
+	_eye = lerpf(_eye, _target.eye_height(), 1.0 - exp(-9.0 * delta))
 	_place(at)
 	var running := clampf(inverse_lerp(3.0, PlayerController.RUN_SPEED, _target.horizontal_speed()), 0.0, 1.0)
 	var sight := RAISED_FOV if sight_fov < 20.0 and not scoped else sight_fov
@@ -109,6 +110,6 @@ func _process(delta: float) -> void:
 
 func _place(at: Vector3) -> void:
 	var turn := Basis(Vector3.UP, yaw)
-	global_position = at + Vector3.UP * EYE_HEIGHT + turn.x * (0.0 if scoped else maxf(SHOULDER * clampf(_zoom_now / 3.0, 0.5, 1.0), lerpf(0.9, 0.7, ads) * aim))
+	global_position = at + Vector3.UP * _eye + turn.x * (0.0 if scoped else maxf(SHOULDER * clampf(_zoom_now / 3.0, 0.5, 1.0), lerpf(0.9, 0.7, ads) * aim))
 	arm.rotation = Vector3(pitch, yaw, 0.0)
 	arm.spring_length = _zoom_now

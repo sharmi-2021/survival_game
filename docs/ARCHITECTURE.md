@@ -118,6 +118,15 @@ docs/                       this folder
 
 Later milestones add `scripts/net/` (M2), `scripts/missions/` (M4), `server/` for Nakama modules, SQL migrations and Docker files (M2 and M5), and one scene per stage in `scenes/world/` (M6).
 
+## Stages, night and enemies
+
+- `scripts/autoload/campaign.gd` lists the stages (land seed, river shape, snow, cold, number and skill of enemies) and keeps what the player carries to the next one. A new stage is a new entry there.
+- `scripts/world/sky_cycle.gd` is the only place that changes time, weather, sun, fog and sky. The sky picture is baked again only every 2.5 seconds.
+- Fire, torch and flashlight are worked out in `assets/shaders/night.gdshaderinc` from a few global values, not with Godot lights, because each real light would add programs to compile and freeze the browser.
+- `scripts/enemies/enemy.gd` is one enemy, `enemy_force.gd` places them, sends raids and works out their shots. `scripts/core/body_shape.gd` says where a shot hits a person; players and enemies share it.
+- `scripts/survival/gate.gd` runs the last fight.
+- Bodies far from every player move in steps of 2 or 4 (`Wildlife.pace_at`). `tools/measure_logic.tscn` prints what a game step costs.
+
 ## Mobile and browser performance
 
 - Trees, plants and rocks are drawn as MultiMeshes in 36 map regions. Trees swap to light versions with distance.

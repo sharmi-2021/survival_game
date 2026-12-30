@@ -4,6 +4,9 @@ extends CharacterBody3D
 
 signal landed(fall_speed: float)
 signal jumped
+signal stance_changed
+
+enum Stance { STAND, CROUCH, PRONE }
 
 const WALK_SPEED := 2.3
 const RUN_SPEED := 5.6
@@ -11,6 +14,10 @@ const ACCELERATION := 11.0
 const BRAKING := 14.0
 const AIR_CONTROL := 3.0
 const AIM_SPEED := 1.5
+const CROUCH_SPEED := 1.45
+const CRAWL_SPEED := 0.65
+const HEIGHTS: Array[float] = [1.76, 1.15, 0.64]     ## Body height per stance.
+const EYES: Array[float] = [1.52, 1.02, 0.46]
 const TURN_SPEED := 11.0
 const JUMP_HEIGHT := 1.15
 const RISE_GRAVITY := 17.0
@@ -23,12 +30,14 @@ const WADE_DEPTH := 1.1        ## Water this deep slows the player the most.
 var terrain: ForestTerrain
 var water_depth := 0.0
 var air_time := 0.0
+var stance: Stance = Stance.STAND
 
 var _coyote := 0.0
 var _buffer := 0.0
 var _was_on_floor := true
 var _last_fall_speed := 0.0
 var _face_time := 0.0
+var _shape: CapsuleShape3D
 
 @onready var input: PlayerInput = $Input
 @onready var camera_rig: CameraRig = $CameraRig
@@ -45,6 +54,9 @@ func _ready() -> void:
 	floor_max_angle = deg_to_rad(47.0)
 	floor_snap_length = 0.35
 	camera_rig.follow(self)
+	_shape = ($Collision.shape as CapsuleShape3D).duplicate()
+	$Collision.shape = _shape
+	input.stance_pressed.connect(func(wanted: int) -> void: set_stance(Stance.STAND if stance == wanted else wanted as Stance))
 
 
 func teleport(to: Vector3, look_at_point: Vector3) -> void:
@@ -55,6 +67,35 @@ func teleport(to: Vector3, look_at_point: Vector3) -> void:
 	visual.rotation.y = yaw
 	camera_rig.snap(yaw)
 	reset_physics_interpolation()
+
+
+## Stand, sit down low or lie flat. Not possible in deep water.
+func set_stance(wanted: Stance) -> void:
+	if vitals.is_down or water_depth > (0.25 if wanted == Stance.PRONE else 0.7):
+		wanted = Stance.STAND
+	if wanted == stance:
+		return
+	stance = wanted
+	_shape.height = HEIGHTS[stance]
+	$Collision.position.y = HEIGHTS[stance] * 0.5
+	stance_changed.emit()
+
+
+func eye_height() -> float:
+	return EYES[stance]
+
+
+func is_down() -> bool:
+	return vitals.is_down
+
+
+## Arrows left for the bow in the hand, shown on the string.
+func arrows() -> int:
+	return combat.ammo()
+
+
+func ground_normal() -> Vector3:
+	return terrain.normal_at(global_position.x, global_position.z) if terrain else Vector3.UP
 
 
 func horizontal_speed() -> float:
@@ -97,6 +138,9 @@ func _update_water() -> void:
 
 func _update_jump(delta: float) -> void:
 	_coyote = COYOTE_TIME if is_on_floor() else _coyote - delta
+	if input.jump_pressed and stance != Stance.STAND:
+		set_stance(Stance.STAND)         # the jump button gets up first
+		return
 	_buffer = JUMP_BUFFER if input.jump_pressed else _buffer - delta
 	if _buffer > 0.0 and _coyote > 0.0 and vitals.stamina >= Vitals.JUMP_COST:
 		_buffer = 0.0
@@ -117,8 +161,14 @@ func _update_walk(delta: float) -> void:
 	var yaw := camera_rig.yaw
 	var direction := Vector3(input.move.x, 0.0, input.move.y).rotated(Vector3.UP, yaw)
 	var top_speed := RUN_SPEED if input.run and not vitals.is_winded else WALK_SPEED
+	if stance != Stance.STAND and (input.run or water_depth > 0.7) and direction.length() > 0.5 and not vitals.is_winded:
+		set_stance(Stance.STAND)
 	if combat.is_aiming():
 		top_speed = AIM_SPEED
+	if stance == Stance.CROUCH:
+		top_speed = minf(top_speed, CROUCH_SPEED)
+	elif stance == Stance.PRONE:
+		top_speed = 0.0 if combat.is_aiming() else CRAWL_SPEED
 	top_speed *= 1.0 - 0.62 * _wade_factor()
 	if is_on_floor():   # slower uphill
 		var climb := -direction.dot(get_floor_normal())

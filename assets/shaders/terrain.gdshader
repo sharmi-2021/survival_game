@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://assets/shaders/night.gdshaderinc"
 // Blends forest floor, grass, rock and wet sand.
 // Vertex colour: R = grass amount, G = wetness near water, B = brightness.
 uniform sampler2D tex_floor : source_color, filter_linear_mipmap, repeat_enable;
@@ -55,9 +56,14 @@ void fragment() {
 		nm = mix(nm, texture(tex_rock_n, w.x > w.z ? wpos.zy * 0.13 : wpos.xy * 0.13).rgb, rock);
 		rough = mix(rough, 0.9, rock);
 	}
-	ALBEDO = col * COLOR.b * (0.8 + 0.4 * big.r);
+	col *= COLOR.b * (0.8 + 0.4 * big.r) * (1.0 - 0.32 * weather.y);
+	rough = mix(rough, 0.35, weather.y * 0.7);
+	float snow = weather.z * smoothstep(0.62, 0.82, n.y + (mid.g - 0.5) * 0.25) * smoothstep(0.95, 0.5, wet) * (0.80 + 0.20 * smoothstep(0.3, 0.6, big.g + mid.b * 0.4));
+	col = mix(col, vec3(0.74, 0.80, 0.88) * (0.86 + 0.2 * mid.r), snow);
+	ALBEDO = col;
 	NORMAL_MAP = nm;
 	NORMAL_MAP_DEPTH = 1.0 - far;
 	ROUGHNESS = rough;
 	SPECULAR = 0.25;
+	EMISSION = ALBEDO * lamps(VERTEX, NORMAL, INV_VIEW_MATRIX);
 }

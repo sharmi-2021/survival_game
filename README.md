@@ -4,7 +4,7 @@ An online 3D survival adventure for Android and desktop browsers, built with God
 
 **Play in the browser:** https://sharmi-2021.github.io/survival_game/
 
-**Current state: Milestones 1 and 3 of 7.** You can explore the first forest alone, gather, hunt, cook, craft, build a camp and fight with a spear, axe, bow or rifle. Milestone 3 was built before multiplayer (Milestone 2) at the owner's choice. Multiplayer, missions, saved progress and payments are not built yet; the main menu shows those entries disabled, with the milestone that brings them.
+**Current state: Milestones 1 and 3 of 7, and part of 4.** There are two stages to play alone: Danger Forest and Frozen Valley, with day and night, weather, armed enemies and a gate at the end. Milestone 3 was built before multiplayer (Milestone 2) at the owner's choice. Multiplayer, accounts and payments are not built yet; the main menu shows those entries disabled, with the milestone that brings them.
 
 ## Run it
 
@@ -23,6 +23,9 @@ No plugins, add-ons or accounts are needed. [docs/SETUP.md](docs/SETUP.md) cover
 | Look | Mouse (click to capture) | Right stick | Drag on the right side |
 | Run | Hold Shift | B, or press left stick | Run button, or push the stick far out |
 | Jump | Space | A | Jump button |
+| Sit (crouch) | V | | Sitting person button |
+| Lie down | Z | | Lying person button |
+| Flashlight | T | | Light button at the top, shown when it is dark |
 | Take, open, drink, cook | E (hold for some things) | | Tap the action button |
 | Shoot, or use the item in hand | Left mouse button or F | | Fire button (right or left thumb); drag it to turn |
 | Aim, scope | Hold right mouse button | | Tap the aim button on and off |
@@ -54,7 +57,14 @@ Round pictures mark guns and supplies, white dots mark plants, wood and stones. 
 - **Small map:** round dots are animals, yellow squares are guns and supplies, brown squares are chests.
 - **Lives:** you have three hearts. You lose one when your health reaches zero.
 
-Progress is not saved yet, so reloading the page starts a new day.
+## Finishing a stage
+
+- **Enemies:** three camps (red skulls on the maps) and patrols between them. They see less of you when you sit or lie down, in fog and at night, and they come to look after a shot. A red arc shows where you were hit from.
+- **Keys:** the leader of each camp drops a gate key. Three keys open the gate in the north.
+- **Gate:** the motor needs 80 seconds and only runs while you are within 30 m. Three waves attack, the last with a commander who must be beaten. Then walk through.
+- **Night:** falls after about four minutes and lasts about three. It is cold, and enemies come for you three times. Stay near a fire or hold a torch to keep warm. The flashlight helps you see and also makes you easier to see.
+- **Tent:** one lies in the forest, or make one from 4 wood, 12 leaves and 3 rope. At night you can sleep in it until morning if nobody is fighting you. You also wake up there after losing a life.
+- **Next stage:** Frozen Valley is colder and has more enemies. You keep your bag. The open stage and your bag are saved in the browser when you finish a stage; the middle of a stage is not saved.
 
 ## Documents
 

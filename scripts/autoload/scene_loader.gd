@@ -7,6 +7,10 @@ extends CanvasLayer
 const MAIN_MENU := "res://scenes/ui/main_menu.tscn"
 const FOREST_STAGE := "res://scenes/world/forest_stage.tscn"
 const TIPS: Array[String] = [
+	"Lie down in the grass and enemies see you much later.",
+	"A flashlight helps you at night, and it helps your enemies too.",
+	"Sleep in a tent to skip the night. You also wake up there after losing a life.",
+	"Each enemy camp has a leader. The leader carries a gate key.",
 	"Follow the river upstream and you will always find your way back.",
 	"Running through deep water is slow. Look for a shallow crossing.",
 	"Steep rock will not hold you. Go around it.",
@@ -17,6 +21,7 @@ var _root: Control
 var _bar: ProgressBar
 var _status: Label
 var _tip: Label
+var _title: Label
 var _busy := false
 
 
@@ -37,6 +42,7 @@ func go_to(scene_path: String) -> void:
 	_busy = true
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_title.text = Campaign.title() if scene_path == FOREST_STAGE else "100 Days"
 	_tip.text = TIPS.pick_random()
 	_set_progress(0.0, "Loading")
 	_root.modulate.a = 0.0
@@ -88,8 +94,8 @@ func _build_ui() -> void:
 	box.offset_bottom = -52
 	box.add_theme_constant_override("separation", 10)
 	_root.add_child(box)
-	var title := UiKit.title("Stage 1: Danger Forest", 44)
-	box.add_child(title)
+	_title = UiKit.title("", 44)
+	box.add_child(_title)
 	_tip = UiKit.label("", 19, UiKit.MUTED)
 	_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_tip)

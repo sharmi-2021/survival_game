@@ -75,6 +75,17 @@ func survivors() -> Array[Node]:
 	return get_tree().get_nodes_in_group(&"survivors")
 
 
+## How many game steps a body at `at` may skip: what is far away moves in coarser
+## steps, which saves most of the work on a phone.
+func pace_at(at: Vector3) -> int:
+	var nearest_sq := INF
+	for survivor: Survivor in survivors():
+		nearest_sq = minf(nearest_sq, survivor.body.global_position.distance_squared_to(at))
+	if nearest_sq < 32.0 * 32.0:
+		return 1
+	return 2 if nearest_sq < 55.0 * 55.0 else 4
+
+
 func nearest_survivor(at: Vector3) -> Survivor:
 	var best: Survivor = null
 	var best_distance := INF

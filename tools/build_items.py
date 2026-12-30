@@ -804,14 +804,123 @@ for x, y in ((-.028, .018), (-.010, .034), (.010, .034), (.028, .018)):
     i.ball((x, y, 0), (.009, .013, .004), MUD, 1)
 i.done()
 
+CANVAS, CANVAS_DARK = (.17, .19, .09), (.10, .115, .055)
+STEEL, RUST = (.10, .11, .12), (.22, .10, .045)
+
+
+def sheet(i, corners, color, thick=.03, cuts=6, sag=0.0, vary=.25):
+    """A cloth or metal sheet between four corners, with some thickness."""
+    a, b, c, d = (V(p) for p in corners)
+    n = (b - a).cross(d - a).normalized() * thick
+    grid = []
+    for side in (0, 1):
+        rows = []
+        for u in range(cuts + 1):
+            row = []
+            for v in range(cuts + 1):
+                x, y = u / cuts, v / cuts
+                q = (a.lerp(b, x)).lerp(d.lerp(c, x), y)
+                q.z -= sag * math.sin(math.pi * x) * math.sin(math.pi * y)
+                row.append(i.bm.verts.new(q + n * side))
+            rows.append(row)
+        grid.append(rows)
+        for u in range(cuts):
+            for v in range(cuts):
+                f = [rows[u][v], rows[u + 1][v], rows[u + 1][v + 1], rows[u][v + 1]]
+                i.bm.faces.new(f if side else f[::-1])
+    i.paint([v for rows in grid for row in rows for v in row], color, vary)
+    edge = [(u, 0) for u in range(cuts)] + [(cuts, v) for v in range(cuts)] + [(u, cuts) for u in range(cuts, 0, -1)] + [(0, v) for v in range(cuts, 0, -1)]
+    for (u, v), (x, y) in zip(edge, edge[1:] + edge[:1]):
+        i.bm.faces.new([grid[0][u][v], grid[0][x][y], grid[1][x][y], grid[1][u][v]])
+
+
+i = Item("tent")                                                 # open towards +Y
+W, L, H = 1.25, 1.35, 1.45
+sheet(i, [(-W, -L, .02), (-W, L, .02), (0, L * .96, H), (0, -L * .96, H)], CANVAS, .02, 7, .10)
+sheet(i, [(W, L, .02), (W, -L, .02), (0, -L * .96, H), (0, L * .96, H)], CANVAS, .02, 7, .10)
+sheet(i, [(W * .96, -L * .97, .02), (-W * .96, -L * .97, .02), (-.02, -L * .94, H - .03), (.02, -L * .94, H - .03)], CANVAS_DARK, .015, 5)
+for s_ in (-1, 1):                                               # door flaps, tied back
+    sheet(i, [(s_ * W * .97, L * .98, .02), (s_ * W * .60, L * 1.04, .02), (s_ * .10, L * .98, H * .90), (s_ * .06, L * .96, H - .04)], CANVAS_DARK, .015, 4)
+sheet(i, [(-W * .9, -L * .9, .02), (W * .9, -L * .9, .02), (W * .9, L * .9, .02), (-W * .9, L * .9, .02)], (.09, .085, .06), .02, 2)
+i.box((-.45, -.05, .09), (.62, 1.75, .13), (.16, .055, .035), .05, vary=.3)
+i.box((-.45, -.72, .19), (.46, .30, .12), (.42, .38, .28), .05)
+for y in (L * .97, -L * .95):
+    i.rod((0, y, 0), (0, y, H + .10), .022, .020, WOOD)
+for s_ in (-1, 1):
+    for y in (L, -L):
+        i.path([(s_ * W * .5, y, H * .5), (s_ * (W + .55), y * 1.18, .03)], .007, CORD, 4)
+        i.rod((s_ * (W + .57), y * 1.19, -.05), (s_ * (W + .52), y * 1.17, .12), .014, .018, BARK, 6)
+i.done(50)
+
+i = Item("sandbags")                                             # cover, 2.4 m wide
+for row, count in ((0, 5), (1, 4), (2, 5), (3, 4)):
+    for k in range(count):
+        x = (k - (count - 1) / 2) * .48
+        for y in ((-.17, .17) if row < 2 else (0,)):
+            i.ball((x, y + random.uniform(-.015, .015), .12 + row * .205), (.265, .185, .125), (.25, .205, .125), 2, .12, rz(random.uniform(-7, 7)), .3)
+i.done(70)
+
+i = Item("gate_frame")                                           # opening 5 m wide, 4 m high, faces +Y
+for s_ in (-1, 1):
+    i.box((s_ * 2.85, 0, 2.35), (.70, .70, 4.7), STEEL, .05, vary=.35)
+    for z in (.5, 1.6, 2.7, 3.8):
+        i.box((s_ * 2.85, 0, z), (.78, .78, .12), RUST, .02, vary=.4)
+    for k in range(9):                                           # palisade beside the gate
+        x = s_ * (3.42 + k * .42)
+        h = 3.5 + .28 * math.sin(k * 2.3 + s_)
+        i.rod((x, 0, -.8), (x, .02 * math.sin(k * 5), h), .215, .20, WOOD, 9, .45)
+        i.rod((x, 0, h - .02), (x, 0, h + .42), .20, .01, PALE, 9, .3)
+    for z in (1.0, 2.6):
+        i.box((s_ * 5.05, .24, z), (3.7, .12, .20), BARK, .02, vary=.4)
+i.box((0, 0, 4.42), (6.4, .80, .50), STEEL, .05, vary=.35)
+i.box((0, .43, 4.42), (3.4, .05, .34), (.55, .40, .05), .01, vary=.25)
+for k in range(8):
+    i.box((-1.55 + k * .44, .462, 4.42), (.17, .02, .34), (.02, .02, .02), 0, ry(28))
+for s_ in (-1, 1):
+    i.box((s_ * 2.85, .1, 4.95), (.42, .42, .36), (.9, .62, .25), .05)
+i.box((3.02, .46, 1.30), (.34, .24, .46), (.42, .33, .06), .02)          # the lock box
+for k in range(3):
+    i.box((2.93 + k * .09, .59, 1.36), (.05, .02, .13), (.02, .02, .02))
+i.done(35)
+
+i = Item("gate_door")                                            # one leaf, 2.5 m wide, slides sideways
+i.box((0, 0, 2.05), (2.5, .16, 4.1), STEEL, .02, vary=.4)
+for z in (.35, 2.05, 3.75):
+    i.box((0, .11, z), (2.44, .09, .24), RUST, .02, vary=.4)
+for x in (-1.1, 0, 1.1):
+    i.box((x, .11, 2.05), (.20, .08, 3.9), RUST, .02, vary=.4)
+for z in (1.2, 2.9):
+    for s_ in (-1, 1):
+        i.box((s_ * .55, .10, z), (1.62, .06, .13), STEEL, .01, ry(s_ * 50), vary=.4)
+i.done(35)
+
+i = Item("gate_key")
+i.box((0, 0, .008), (.086, .125, .012), (.60, .045, .03), .006, vary=.1)
+i.box((0, .036, .0150), (.066, .024, .002), (.75, .68, .50))
+i.box((-.018, -.014, .0150), (.026, .032, .003), BRASS, vary=.1)
+for k in range(3):
+    i.box((.018, -.004 - k * .013, .0150), (.030, .005, .002), (.75, .68, .50))
+i.path([(.018 * math.cos(w * math.pi / 5), .076 + .018 * math.sin(w * math.pi / 5), .010) for w in range(11)], .0035, IRON, 6)
+i.done(40)
+
+i = Item("flashlight")
+i.rod((0, -.09, 0), (0, .07, 0), .019, .019, (.05, .055, .05), 14)
+i.rod((0, .07, 0), (0, .11, 0), .020, .034, (.05, .055, .05), 14)
+i.rod((0, .11, 0), (0, .135, 0), .034, .034, IRON, 14)
+i.rod((0, .1351, 0), (0, .137, 0), .029, .029, (1.0, .93, .62), 14, .02)
+i.box((0, .02, .020), (.012, .026, .008), (.5, .10, .03), .002)
+for k in range(6):
+    i.rod((0, -.08 + k * .018, 0), (0, -.072 + k * .018, 0), .0206, .0206, IRON, 14)
+i.done(40)
+
 bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", export_yup=True, export_animations=False, export_vertex_color="ACTIVE")
 
 # ---------------------------------------------------------------- icons for the bag
 if ICONS:
     ONLY = sys.argv[3].split(",") if len(sys.argv) > 3 else []           # draw just these
     GUNS = ("pistol", "revolver", "smg", "shotgun", "assault_rifle", "machine_gun", "sniper", "ak47", "m4", "mp40", "svd", "double_barrel")
-    NO_ICON = ("berry_sprig", "big_pack_worn", "parachute", "bow_drawn", "float", "track_hoof", "track_paw")
-    UPRIGHT = ("shelter", "herb", "flask_empty", "flask_river", "flask_clean", "campfire", "storage_box", "cartridge", "fruit_salad", "apple", "bow", "light_ammo", "medium_ammo", "shell", "medkit", "canned_food", "energy_drink", "big_pack", "matches")
+    NO_ICON = ("berry_sprig", "big_pack_worn", "parachute", "bow_drawn", "float", "track_hoof", "track_paw", "sandbags", "gate_frame", "gate_door")
+    UPRIGHT = ("shelter", "herb", "flask_empty", "flask_river", "flask_clean", "campfire", "storage_box", "cartridge", "fruit_salad", "apple", "bow", "light_ammo", "medium_ammo", "shell", "medkit", "canned_food", "energy_drink", "big_pack", "matches", "tent")
     scene.render.engine = "CYCLES"
     scene.cycles.samples = 24
     scene.cycles.use_denoising = False
@@ -847,6 +956,8 @@ if ICONS:
             cam.rotation_euler = ((-view).to_track_quat("-Z", "Y").to_matrix() @ rz(-42)).to_euler()     # diagonal, so long items fill the square
         elif o.name in GUNS:                                         # from the side, muzzle to the left
             cam.rotation_euler = ((-V((-1, -.05, .28))).to_track_quat("-Z", "Y").to_matrix() @ rz(28)).to_euler()
+        elif o.name == "tent":
+            cam.rotation_euler = (-V((.75, 1, .55))).to_track_quat("-Z", "Y").to_euler()
         elif o.name in ("helmet", "vest"):
             cam.rotation_euler = (-V((-.55, 1, .45))).to_track_quat("-Z", "Y").to_euler()
         m = cam.rotation_euler.to_matrix()

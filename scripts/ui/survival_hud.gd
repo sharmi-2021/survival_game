@@ -33,6 +33,7 @@ var _bars := Control.new()
 var _center := Control.new()
 var _hurt := 0.0
 var _hit_mark := 0.0
+var _hits: Array[Array] = []           ## [from where, seconds left] of the last hits.
 var _shown: Array = []
 var _near: Array[Interactable] = []
 var _near_wait := 0.0
@@ -121,14 +122,24 @@ func follow(survivor: Survivor) -> void:
 	_survivor = survivor
 	survivor.notice.connect(message)
 	survivor.held_changed.connect(_refresh_belt)
-	survivor.hit_taken.connect(func(_from: Vector3) -> void: _hurt = 1.0)
+	survivor.hit_taken.connect(func(from: Vector3) -> void:
+		_hurt = 1.0
+		_hits.append([from, 1.4])
+		if _hits.size() > 4:
+			_hits.pop_front())
+	var cycle := survivor.world.cycle
+	if cycle:
+		cycle.night_fell.connect(func() -> void:
+			message("Night is here. Enemies come for you in the dark", "")
+			message("Tap the light button, or sleep in a tent" if GameSettings.use_touch_controls() else "Press T for your flashlight, or sleep in a tent", "flashlight"))
+		cycle.morning_came.connect(func() -> void: message("Good morning. You made it through the night", ""))
 	survivor.combat.fired.connect(func(what: String) -> void:
 		if what == "hit":
 			_hit_mark = 1.0)
 	goals.follow(survivor)
 	goals.changed.connect(_refresh_goal)
 	goals.finished.connect(func(text: String) -> void:
-		message("Done: " + text, "")
+		message(text, "")
 		survivor.world.play("level", survivor.body.global_position, -8.0))
 	survivor.inventory.changed.connect(_refresh_belt)
 	GameSettings.changed.connect(_apply_layout)
@@ -256,6 +267,10 @@ func _process(delta: float) -> void:
 	if _survivor == null:
 		return
 	_hurt = maxf(0.0, _hurt - delta * 1.3)
+	_goal.text = "Goal: " + goals.text()
+	for hit in _hits:
+		hit[1] -= delta
+	_hits = _hits.filter(func(hit: Array) -> bool: return hit[1] > 0.0)
 	_hit_mark = maxf(0.0, _hit_mark - delta * 3.5)
 	var interactor := _survivor.body.interactor
 	var text := interactor.prompt
@@ -265,7 +280,7 @@ func _process(delta: float) -> void:
 	var v := _survivor.vitals
 	var combat := _survivor.combat
 	# only redraw when something visible changed
-	var now := [int(v.health), int(v.hunger), int(v.thirst), int(v.stamina), snappedf(v.temperature, 0.1), v.lives, combat.loaded(), combat.ammo(), _survivor.worn.hash(), size]
+	var now := [int(v.health), int(v.hunger), int(v.thirst), int(v.stamina), snappedf(v.temperature, 0.1), v.lives, combat.loaded(), combat.ammo(), _survivor.worn.hash(), size, _clock()]
 	if now != _shown:
 		_shown = now
 		_bars.queue_redraw()
@@ -282,6 +297,14 @@ func _process(delta: float) -> void:
 	_map.goal = place
 	_update_waypoint()
 	_prompt.visible = not (GameSettings.use_touch_controls() and interactor.target and interactor.target.item != "")
+
+
+func _clock() -> String:
+	var cycle := _survivor.world.cycle
+	if cycle == null:
+		return ""
+	var names: Array = ["", "Cloudy", "Snow", "Snowstorm", "Fog"] if cycle.snow > 0.5 else ["", "Cloudy", "Rain", "Storm", "Fog"]
+	return ("%s  %s" % [cycle.clock_text(), names[cycle.weather]]).strip_edges()
 
 
 func _draw_bars() -> void:
@@ -303,6 +326,7 @@ func _draw_bars() -> void:
 		_bar(Rect2(x + 46, at.y + 25, width - 46, 10), row[1], row[2])
 	if v.temperature < 36.0:
 		_text(font, Vector2(182, 122), "Cold: %.1f °C. Find a fire" % v.temperature, 16, Color("7fc4ea"))
+	_text(font, Vector2(size.x * 0.5 + 164, 37), _clock(), 17, Color("a9c1ff") if _survivor.world.is_night() else UiKit.BONE)
 	var combat := _survivor.combat
 	if combat.is_ranged():
 		var big := str(combat.loaded()) if combat.is_gun() else str(combat.ammo())
@@ -366,6 +390,12 @@ func _draw_center() -> void:
 		var at := middle + Vector2(0, 70)
 		_center.draw_arc(at, 15.0, 0, TAU, 40, Color(0, 0, 0, 0.5), 6.0, true)
 		_center.draw_arc(at, 15.0, -PI * 0.5, -PI * 0.5 + TAU * progress, 40, UiKit.EMBER, 4.0, true)
+	_draw_gate()
+	var yaw := _survivor.body.camera_rig.yaw
+	for hit in _hits:                        # a red arc shows where a shot came from
+		var to: Vector3 = hit[0] - _survivor.body.global_position
+		var angle := Vector2(to.x, to.z).rotated(yaw).angle()
+		_center.draw_arc(middle, 96.0, angle - 0.32, angle + 0.32, 20, Color(0.95, 0.12, 0.08, clampf(hit[1], 0.0, 0.9)), 9.0, true)
 	if _hurt > 0.0:
 		var red := Color(0.6, 0.03, 0.02, 0.5 * _hurt)
 		var clear := Color(red, 0.0)
@@ -384,6 +414,7 @@ func _draw_markers() -> void:
 		return
 	var to_ui := _center.get_global_transform().affine_inverse()
 	_draw_animals(camera, to_ui)
+	_draw_enemies(camera, to_ui)
 	_draw_waypoint(camera, to_ui)
 	if _survivor.combat.aim > 0.5:
 		return
@@ -427,6 +458,44 @@ func _draw_animals(camera: Camera3D, to_ui: Transform2D) -> void:
 		var left := at + Vector2(-font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x * 0.5, -13)
 		_center.draw_string_outline(font, left, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color(0, 0, 0, alpha * 0.8))
 		_center.draw_string(font, left, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, color)
+
+
+## Countdown while the gate opens, and the commander's health.
+func _draw_gate() -> void:
+	var gate := _survivor.world.gate
+	var opening := gate != null and gate.state == Gate.State.OPENING
+	_messages.offset_top = 128 if opening else 66
+	if not opening:
+		return
+	var title := UiKit.title_font()
+	var text := gate.status()
+	var at := Vector2((size.x - title.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x) * 0.5, 92)
+	_center.draw_string_outline(title, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, 6, Color(0, 0, 0, 0.8))
+	_center.draw_string(title, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color("ffcf8a"))
+	var share := clampf(gate.progress / Gate.OPEN_SECONDS, 0.0, 1.0)
+	var color := UiKit.EMBER
+	if is_instance_valid(gate.commander) and not gate.commander.is_dead():
+		share = gate.commander.health / float(Enemy.KINDS["commander"]["health"])
+		color = Color("c8453b")
+	var bar := Rect2(size.x * 0.5 - 150, 104, 300, 8)
+	_center.draw_rect(bar.grow(1.5), Color(0, 0, 0, 0.6))
+	_center.draw_rect(Rect2(bar.position, Vector2(bar.size.x * share, bar.size.y)), color)
+
+
+## A red mark over enemies that are attacking.
+func _draw_enemies(camera: Camera3D, to_ui: Transform2D) -> void:
+	var font := UiKit.body_font()
+	for enemy in _survivor.world.enemies.enemies:
+		if not enemy.is_fighting() or camera.is_position_behind(enemy.global_position):
+			continue
+		var at := to_ui * camera.unproject_position(enemy.global_position + Vector3.UP * (float(enemy.info()["height"]) + 0.95))
+		var text := "%s %d m" % [enemy.title(), roundi(enemy.global_position.distance_to(_survivor.body.global_position))]
+		var left := at + Vector2(-font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x * 0.5, -9)
+		_center.draw_string_outline(font, left, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color(0, 0, 0, 0.8))
+		_center.draw_string(font, left, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("ff5a4d"))
+		var share := enemy.health / float(Enemy.KINDS[enemy.kind]["health"])
+		_center.draw_rect(Rect2(at + Vector2(-23, -4), Vector2(46, 6)), Color(0, 0, 0, 0.7))
+		_center.draw_rect(Rect2(at + Vector2(-22, -3), Vector2(44 * share, 4)), Color("ff5a4d"))
 
 
 ## The destination in the forest, or an arrow at the edge of the screen.

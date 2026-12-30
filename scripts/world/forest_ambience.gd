@@ -5,6 +5,7 @@ extends Node3D
 
 const BIRDS: Array[String] = ["bird_1", "bird_2", "bird_3", "bird_4", "bird_5"]
 
+var cycle: SkyCycle
 var _terrain: ForestTerrain
 var _river: AudioStreamPlayer3D
 var _bird: AudioStreamPlayer3D
@@ -50,6 +51,9 @@ func _process(delta: float) -> void:
 		_next_bird = randf_range(3.5, 11.0)
 		var angle := randf() * TAU
 		_bird.position = ear + Vector3(cos(angle) * 22.0, 8.0, sin(angle) * 22.0)
-		_bird.stream = SoundBank.stream(BIRDS.pick_random())
+		var night := cycle != null and cycle.is_night()
+		if cycle and (cycle.rain > 0.4 or cycle.snow > 0.5) or night and randf() < 0.55:
+			return
+		_bird.stream = SoundBank.stream("owl" if night else BIRDS.pick_random())
 		_bird.pitch_scale = randf_range(0.92, 1.08)
 		_bird.play()

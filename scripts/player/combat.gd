@@ -147,6 +147,8 @@ func _use_held() -> void:
 
 
 func _swing() -> void:
+	if _body.stance == PlayerController.Stance.PRONE:
+		_body.set_stance(PlayerController.Stance.CROUCH)
 	var tool := item()
 	var tired := _survivor.vitals.stamina < SWING_COST
 	_survivor.vitals.spend_stamina(SWING_COST)
@@ -161,14 +163,14 @@ func _swing() -> void:
 func _strike() -> void:
 	var tool := item()
 	var world := _survivor.world
-	var from := _body.global_position + Vector3.UP * 1.05
+	var from := _body.global_position + Vector3.UP * minf(1.05, _body.eye_height())
 	var look := aim_direction()
 	var direction := Vector3(look.x, clampf(look.y, -0.5, 0.35), look.z).normalized()
 	var reach: float = tool.get("reach", 1.6)
 	# animals: a wide sweep, because low ones are easy to miss
 	for down: float in [0.0, -0.30, -0.6]:
 		var ray := Vector3(direction.x, direction.y + down, direction.z).normalized()
-		var hit := world.wildlife.ray_hit(from, ray, reach, 0.26)
+		var hit := world.ray_hit(from, ray, reach, 0.26)
 		if not hit.is_empty():
 			_hurt_animal(hit, tool.get("damage", 6.0), from + ray * float(hit["distance"]))
 			return
@@ -198,12 +200,20 @@ func _strike() -> void:
 
 
 func _hurt_animal(hit: Dictionary, damage: float, at: Vector3) -> void:
-	var animal: Animal = hit["animal"]
+	var target: Node3D = hit["animal"]
 	var world := _survivor.world
 	world.play("hit_flesh", at, -1.0)
 	world.puff(at, Color(0.45, 0.10, 0.07, 0.7), 8, 1.4, 0.08)
-	animal.take_damage(damage * (1.8 if hit["head"] else 1.0), _body.global_position)
 	fired.emit("hit")
+	if target is Enemy:
+		var enemy := target as Enemy
+		enemy.take_damage(damage * (2.4 if hit["head"] else 1.0), _body.global_position, hit["head"])
+		if enemy.is_dead():
+			_survivor.notice.emit("%s down%s" % [enemy.title(), ". Headshot!" if hit["head"] else ""], "")
+			_survivor.note("enemy_down")
+		return
+	var animal := target as Animal
+	animal.take_damage(damage * (1.8 if hit["head"] else 1.0), _body.global_position)
 	if animal.is_dead():
 		_survivor.notice.emit("You hunted a %s" % animal.kind, "raw_meat")
 		_survivor.note("hunted")
@@ -226,6 +236,8 @@ func _update_bow(delta: float, attack: bool, pressed: bool, released: bool) -> v
 	if pressed and ammo() == 0:
 		_survivor.notice.emit("No arrows. Craft some", "arrow")
 		_survivor.world.play("ui_click", _body.global_position, -6.0)
+	if attack and _body.stance == PlayerController.Stance.PRONE:
+		_body.set_stance(PlayerController.Stance.CROUCH)      # no room to draw a bow
 	_raise(_body.input.aim_held or (attack and ammo() > 0), delta)
 	ads = aim
 	if attack and ammo() > 0 and _cooldown <= 0.0 and aim > 0.6:
@@ -290,7 +302,8 @@ func spread() -> float:
 		return 0.0
 	var moving := clampf(_body.horizontal_speed() / PlayerController.WALK_SPEED, 0.0, 1.0)
 	var steady := 0.01 if item().has("scope") else 0.75 if item().has("pellets") else 0.18
-	return deg_to_rad(float(item()["spread"])) * lerpf(1.0, steady, ads) * (1.0 + 0.6 * moving)
+	var calm: float = [1.0, 0.75, 0.5][_body.stance]
+	return deg_to_rad(float(item()["spread"])) * lerpf(1.0, steady, ads) * (1.0 + 0.6 * moving) * calm
 
 
 ## Thumbs are less precise than a mouse, so on touch screens the aim is pulled
@@ -303,7 +316,7 @@ func _help_aim(delta: float) -> void:
 	var look := aim_direction()
 	var best := HELP_ANGLE * lerpf(1.0, 0.45, ads)
 	var turn := Vector2.ZERO
-	for animal in _survivor.world.wildlife.animals:
+	for animal: Node3D in (_survivor.world.enemies.enemies as Array) + (_survivor.world.wildlife.animals as Array):
 		if animal.is_dead():
 			continue
 		var to := animal.global_position + Vector3.UP * float(animal.info()["height"]) - eye
@@ -326,10 +339,10 @@ func _line_of_fire(reach: float) -> Array:
 	var wall := _body.get_world_3d().direct_space_state.intersect_ray(query)
 	if not wall.is_empty():
 		far = wall["position"]
-	var animal := _survivor.world.wildlife.ray_hit(eye, look, eye.distance_to(far))
+	var animal := _survivor.world.ray_hit(eye, look, eye.distance_to(far))
 	if not animal.is_empty():
 		far = eye + look * (float(animal["distance"]) + 0.1)
-	var from := _body.global_position + Vector3.UP * 1.48 + Vector3(look.x, 0.0, look.z).normalized() * 0.45
+	var from := _body.global_position + Vector3.UP * (_body.eye_height() - 0.04) + Vector3(look.x, 0.0, look.z).normalized() * 0.45
 	return [from, (far - from).normalized(), from.distance_to(far)]
 
 
@@ -349,7 +362,7 @@ func _shoot_gun(gun: Dictionary) -> void:
 	if gun.has("bolt"):
 		get_tree().create_timer(0.38).timeout.connect(func() -> void: world.play("reload", from, -10.0))
 	# every pellet flies on its own, but an animal is hurt once per shot
-	var hits: Dictionary[Animal, Dictionary] = {}
+	var hits: Dictionary[Node3D, Dictionary] = {}
 	var side := direction.cross(Vector3.UP).normalized()
 	var up := side.cross(direction)
 	var pellets: int = gun.get("pellets", 1)
@@ -361,9 +374,9 @@ func _shoot_gun(gun: Dictionary) -> void:
 		var wall := _body.get_world_3d().direct_space_state.intersect_ray(query)
 		if not wall.is_empty():
 			reach = from.distance_to(wall["position"])
-		var hit := world.wildlife.ray_hit(from, path, reach + 0.05, 0.10 if GameSettings.use_touch_controls() else 0.0)
+		var hit := world.ray_hit(from, path, reach + 0.05, 0.10 if GameSettings.use_touch_controls() else 0.0)
 		if not hit.is_empty():
-			var animal: Animal = hit["animal"]
+			var animal: Node3D = hit["animal"]
 			var sum: Dictionary = hits.get(animal, {"animal": animal, "head": false, "damage": 0.0, "at": from + path * float(hit["distance"])})
 			sum["damage"] += float(gun["damage"])
 			sum["head"] = sum["head"] or hit["head"]
@@ -374,8 +387,8 @@ func _shoot_gun(gun: Dictionary) -> void:
 	fired.emit(_survivor.held)
 	for hit: Dictionary in hits.values():
 		_hurt_animal(hit, hit["damage"], hit["at"])
-	world.wildlife.loud_noise(from, gun["noise"])
-	_body.camera_rig.kick(float(gun["kick"]) * lerpf(1.0, 0.7, ads), randf_range(-0.35, 0.35))
+	world.loud_noise(from, gun["noise"])
+	_body.camera_rig.kick(float(gun["kick"]) * ([1.0, 0.8, 0.55][_body.stance] as float) * lerpf(1.0, 0.7, ads), randf_range(-0.35, 0.35))
 
 
 func _shoot_arrow() -> void:
@@ -409,7 +422,7 @@ func _fly_arrows(delta: float) -> void:
 		var step := velocity * delta
 		var direction := step.normalized()
 		arrow["life"] -= delta
-		var animal := world.wildlife.ray_hit(from, direction, step.length(), 0.04)
+		var animal := world.ray_hit(from, direction, step.length(), 0.04)
 		var query := PhysicsRayQueryParameters3D.create(from, from + step, Layers.WORLD)
 		var wall := _body.get_world_3d().direct_space_state.intersect_ray(query)
 		if not animal.is_empty():

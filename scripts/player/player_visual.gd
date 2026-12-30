@@ -15,6 +15,7 @@ const FADE := 0.14
 
 const HAND_BONES: Array[String] = ["Spine", "Chest", "Neck", "Head", "Shoulder", "UpperArm", "LowerArm", "Hand", "Fingers1", "Fingers2", "Thumb", "Grip"]
 
+var stepped := false
 var _tree := AnimationTree.new()
 var _action := AnimationNodeAnimation.new()
 var _aim_mode := AnimationNodeTransition.new()
@@ -31,7 +32,11 @@ var _land_timer := 0.0
 var _state := ""
 var _step_player := AudioStreamPlayer3D.new()
 
-@onready var _body: PlayerController = get_parent()
+var outfit: Color = Color.WHITE        ## Tint of the clothes, for enemies and other players.
+var _model: Node3D
+
+## A PlayerController, an Enemy or a RemotePlayer: anything with the same few functions.
+@onready var _body: Node3D = get_parent()
 
 
 func _ready() -> void:
@@ -39,12 +44,13 @@ func _ready() -> void:
 	model.name = "Model"
 	model.rotation.y = PI      # glTF characters face +Z, Godot's forward is -Z
 	add_child(model)
+	_model = model
 	_skeleton = model.find_children("*", "Skeleton3D", true, false)[0]
 	_toes = [_skeleton.find_bone("Toes_L"), _skeleton.find_bone("Toes_R")]
 	if _toes[0] < 0:
 		_toes = [_skeleton.find_bone("Toes.L"), _skeleton.find_bone("Toes.R")]
 	var animations: AnimationPlayer = model.find_children("*", "AnimationPlayer", true, false)[0]
-	for clip: String in ["idle", "walk", "run", "fall"]:
+	for clip: String in ["idle", "walk", "run", "fall", "crouch_idle", "crouch_walk", "prone_idle", "prone_rifle", "prone_pistol", "prone_crawl"]:
 		animations.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	_style_materials(model)
 	_make_hands()
@@ -61,7 +67,7 @@ func _style_materials(model: Node) -> void:
 		for i in mesh.mesh.get_surface_count():
 			var original := mesh.mesh.surface_get_material(i)
 			if original is BaseMaterial3D:
-				mesh.mesh.surface_set_material(i, Materials.survivor(original.resource_name))
+				mesh.set_surface_override_material(i, Materials.survivor(original.resource_name, outfit))
 
 
 func _clip(clip: StringName) -> AnimationNodeAnimation:
@@ -80,7 +86,7 @@ func _build_tree(model: Node, animations: AnimationPlayer) -> void:
 
 	var states := AnimationNodeTransition.new()
 	states.xfade_time = FADE
-	for state: String in ["ground", "jump", "fall", "land", "die"]:
+	for state: String in ["ground", "jump", "fall", "land", "die", "crouch", "prone"]:
 		states.add_input(state)
 
 	var root := AnimationNodeBlendTree.new()
@@ -101,11 +107,30 @@ func _build_tree(model: Node, animations: AnimationPlayer) -> void:
 	root.connect_node(&"state", 2, &"fall")
 	root.connect_node(&"state", 3, &"land")
 	root.connect_node(&"state", 4, &"die")
+	# crouching and lying: a still pose that blends into moving
+	var lie := AnimationNodeTransition.new()
+	lie.xfade_time = 0.2
+	for pose: String in ["idle", "rifle", "pistol"]:
+		lie.add_input(pose)
+		root.add_node("prone_" + pose, _clip("prone_" + pose))
+	root.add_node(&"lie", lie)
+	for i in 3:
+		root.connect_node(&"lie", i, "prone_" + ["idle", "rifle", "pistol"][i])
+	root.add_node(&"crouch_idle", _clip(&"crouch_idle"))
+	for low: Array in [["crouch", "crouch_idle", "crouch_walk", 5], ["prone", "lie", "prone_crawl", 6]]:
+		root.add_node(low[2], _clip(low[2]))
+		root.add_node(low[0] + "_speed", AnimationNodeTimeScale.new())
+		root.add_node(low[0] + "_moving", AnimationNodeBlend2.new())
+		root.connect_node(low[0] + "_speed", 0, low[2])
+		root.connect_node(low[0] + "_moving", 0, low[1])
+		root.connect_node(low[0] + "_moving", 1, low[0] + "_speed")
+		root.connect_node(&"state", low[3], low[0] + "_moving")
 	_add_hand_layers(root, animations)
 	_tree.tree_root = root
 	model.add_child(_tree)
 	_tree.anim_player = _tree.get_path_to(animations)
-	_tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
+	_tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL if stepped else AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
+	set_physics_process(not stepped)
 	_tree.active = true
 
 
@@ -151,14 +176,26 @@ func _add_hand_layers(root: AnimationNodeBlendTree, animations: AnimationPlayer)
 
 ## Plays "chop", "stab", "gather", "eat" or "reload" on the upper body.
 func play_action(clip: String, speed := 1.0) -> void:
+	if _state == "prone":                # those clips only fit an upright body
+		return
 	_action.animation = clip
 	_tree["parameters/action_speed/scale"] = speed
 	_tree["parameters/action/request"] = AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE
 
 
+## Far away bodies are hidden and cost nothing.
+func set_active(on: bool) -> void:
+	if visible != on:
+		visible = on
+
+
 ## `amount` 0..1 raises the weapon, `pitch` is the camera's, `draw` pulls the bow.
 func set_aim(weapon: String, amount: float, pitch: float, draw: float) -> void:
-	_tree["parameters/aim/blend_amount"] = smoothstep(0.0, 1.0, amount)
+	var lying: bool = _state == "prone"
+	_tree["parameters/aim/blend_amount"] = 0.0 if lying else smoothstep(0.0, 1.0, amount)
+	var pose := "idle" if amount < 0.5 or weapon == "" else ("pistol" if weapon == "pistol" else "rifle")
+	if _tree["parameters/lie/current_state"] != pose and lying:
+		_tree["parameters/lie/transition_request"] = pose
 	if weapon != "":
 		if amount > 0.0 and _tree["parameters/aim_mode/current_state"] != weapon:
 			_tree["parameters/aim_mode/transition_request"] = weapon
@@ -166,7 +203,7 @@ func set_aim(weapon: String, amount: float, pitch: float, draw: float) -> void:
 	if _bow_meshes.size() == 3:
 		_bow_meshes[0].visible = draw < 0.25
 		_bow_meshes[1].visible = draw >= 0.25
-		_bow_meshes[2].visible = amount > 0.5 and _body.combat.ammo() > 0
+		_bow_meshes[2].visible = amount > 0.5 and _body.arrows() > 0
 		_bow_meshes[2].position.z = 0.16 if draw < 0.25 else 0.56
 
 
@@ -207,7 +244,7 @@ func set_held(id: String) -> void:
 	if item.has("tilt"):
 		node.rotation.x = deg_to_rad(item["tilt"])
 	if item["kind"] == "camp":
-		node.scale = Vector3.ONE * (0.22 if id == "shelter" else 0.35)
+		node.scale = Vector3.ONE * (0.22 if id == "shelter" else 0.13 if id == "tent" else 0.35)
 		node.position = Vector3(0.0, -0.12, 0.0)
 	if id == "torch":
 		Campfire.make_flames(node, Vector3(0.0, 0.0, -0.44), 0.42)
@@ -241,16 +278,37 @@ func _hold_mesh(mesh_name: String, side: String) -> MeshInstance3D:
 
 
 func _physics_process(delta: float) -> void:
-	var speed := _body.horizontal_speed()
+	_update(delta)
+
+
+## For bodies with `stepped` on: their owner decides how often they move.
+func step(delta: float) -> void:
+	if visible:
+		_update(delta)
+		_tree.advance(delta)
+
+
+func _update(delta: float) -> void:
+	var speed: float = _body.horizontal_speed()
 	var blend := clampf(inverse_lerp(WALK_CLIP_SPEED, RUN_CLIP_SPEED, speed), 0.0, 1.0)
 	var stride := lerpf(WALK_STRIDE, RUN_STRIDE, blend)
 	_tree["parameters/gait/blend_position"] = clampf(speed, WALK_CLIP_SPEED, RUN_CLIP_SPEED)
 	_tree["parameters/cadence/scale"] = clampf(speed / stride * CLIP_LENGTH, 0.35, 2.2)
 	_tree["parameters/moving/blend_amount"] = clampf(speed / 0.9, 0.0, 1.0)
 
+	_tree["parameters/crouch_moving/blend_amount"] = clampf(speed / 0.7, 0.0, 1.0)
+	_tree["parameters/crouch_speed/scale"] = clampf(speed / 1.3, 0.4, 1.6)
+	_tree["parameters/prone_moving/blend_amount"] = clampf(speed / 0.35, 0.0, 1.0)
+	_tree["parameters/prone_speed/scale"] = clampf(speed / 0.65, 0.4, 1.6)
+	_lean(delta)
+
 	_land_timer -= delta
-	if _body.vitals.is_down:
+	if _body.is_down():
 		_set_state("die")
+	elif _body.stance == PlayerController.Stance.CROUCH and _body.air_time < 0.22:
+		_set_state("crouch")
+	elif _body.stance == PlayerController.Stance.PRONE and _body.air_time < 0.22:
+		_set_state("prone")
 	elif _body.is_on_floor():
 		_set_state("land" if _land_timer > 0.0 and speed < 1.2 else "ground")
 	elif _body.velocity.y > 0.5:
@@ -258,6 +316,15 @@ func _physics_process(delta: float) -> void:
 	elif _body.air_time > 0.22:
 		_set_state("fall")
 	_update_footsteps(speed)
+
+
+## Lying down, the body follows the slope.
+func _lean(delta: float) -> void:
+	var goal := Quaternion.IDENTITY
+	if _state == "prone" or _state == "die":
+		var up: Vector3 = global_basis.inverse() * _body.ground_normal()
+		goal = Quaternion(Vector3.UP, up.normalized())
+	_model.quaternion = _model.quaternion.slerp(goal * Quaternion(Vector3.UP, PI), 1.0 - exp(-9.0 * delta))
 
 
 func _set_state(state: String) -> void:
@@ -273,8 +340,8 @@ func _update_footsteps(speed: float) -> void:
 			return
 		var reach: float = _skeleton.get_bone_global_pose(_toes[i]).origin.z
 		var reaching: bool = reach > _last_reach[i]
-		if _was_reaching[i] and not reaching and _state == "ground" and speed > 0.7:
-			_play_step(remap(clampf(speed, 1.0, 5.6), 1.0, 5.6, -15.0, -6.0))
+		if _was_reaching[i] and not reaching and (_state == "ground" and speed > 0.7 or _state == "crouch" and speed > 0.5):
+			_play_step(remap(clampf(speed, 1.0, 5.6), 1.0, 5.6, -15.0, -6.0) - (8.0 if _state == "crouch" else 0.0))
 		_was_reaching[i] = reaching
 		_last_reach[i] = reach
 
@@ -301,7 +368,7 @@ func _on_jumped() -> void:
 
 func _on_landed(fall_speed: float) -> void:
 	_land_timer = 0.28 if fall_speed > 5.0 else 0.0
-	var wet := _body.surface_underfoot() == &"water"
+	var wet: bool = _body.surface_underfoot() == &"water"
 	_step_player.stream = SoundBank.stream("step_water_1" if wet else "land")
 	_step_player.volume_db = clampf(remap(fall_speed, 3.0, 14.0, -14.0, 0.0), -14.0, 0.0)
 	_step_player.pitch_scale = randf_range(0.94, 1.04)

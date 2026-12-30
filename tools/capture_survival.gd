@@ -2,7 +2,7 @@ extends Node
 ## Saves pictures of the survival features: weapons in the hand, animals, screens.
 ##   godot --fixed-fps 60 --path . res://tools/capture_survival.tscn -- <folder> [shot,shot,...] [quality 0-2] [touch]
 
-const ALL := "pistol,pistol_side,smg_side,shotgun_side,assault_rifle,assault_rifle_side,machine_gun_side,sniper_side,scope,worn,loot,reload,hud,spear,axe,chop,rifle,rifle_side,bow,bow_side,torch,eat,deer,boar,wolf,rabbit,fire,camp,berries,bag,craft,chest,down"
+const ALL := "pistol,pistol_side,smg_side,shotgun_side,assault_rifle,assault_rifle_side,machine_gun_side,sniper_side,scope,worn,loot,reload,hud,spear,axe,chop,rifle,rifle_side,bow,bow_side,torch,eat,deer,boar,wolf,rabbit,fire,camp,berries,bag,craft,chest,sit,lie,dusk,night,flashlight,torch_night,rain,fog,outpost,fight,gate,gate_open,tent,done,down"
 
 var stage: ForestStage
 var s: Survivor
@@ -20,22 +20,32 @@ func _ready() -> void:
 		get_window().content_scale_factor = 1.25
 	await get_tree().process_frame
 	RenderingServer.render_loop_enabled = false
+	Campaign.path = "user://campaign_capture.json"
+	if args.has("stage2"):
+		Campaign.start(1)
 	stage = load("res://scenes/world/forest_stage.tscn").instantiate()
 	add_child(stage)
 	await stage.build(func(_v: float, _t: String) -> void: pass)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	s = stage.player.survivor
 	s.inventory.max_weight = 190.0
-	for id: String in ["spear", "stone_axe", "bow", "rifle", "ak47", "m4", "mp40", "svd", "double_barrel", "assault_rifle", "shotgun", "smg", "revolver", "machine_gun", "sniper", "big_pack", "torch", "helmet", "vest"]:
+	s.inventory.max_slots = 60
+	for id: String in ["torch", "spear", "stone_axe", "bow", "rifle", "ak47", "m4", "mp40", "svd", "double_barrel", "assault_rifle", "shotgun", "smg", "revolver", "machine_gun", "sniper", "big_pack", "torch", "helmet", "vest"]:
 		s.collect(id, 1)
 	s.inventory.max_weight = 190.0
 	s.inventory.max_slots = 60
 	for entry: Array in [["arrow", 12], ["cartridge", 9], ["medium_ammo", 90], ["shell", 20], ["medkit", 1], ["wood", 8], ["stone", 5], ["leaves", 14], ["berries", 6], ["apple", 3], ["raw_meat", 2], ["cooked_meat", 1], ["flask_river", 1], ["herb", 3]]:
 		s.inventory.add(entry[0], entry[1])
-	await _wait(400)
+	stage.world.enemies.give_truce(9999.0)
+	hud_hint()
+	await _wait(420)
 	for shot in wanted:
 		await _shoot(folder, shot)
 	get_tree().quit()
+
+
+func hud_hint() -> void:
+	(stage.get_node("Hud") as GameHud)._hint.hide()
 
 
 func _wait(ticks: int) -> void:
@@ -55,6 +65,7 @@ func _shoot(folder: String, shot: String) -> void:
 	var player := stage.player
 	var at := stage.spawn_point()
 	var hud: GameHud = stage.get_node("Hud")
+	player.set_stance(PlayerController.Stance.STAND)
 	player.teleport(at, at + Vector3(0, 0, -20))
 	s.hold("")
 	player.input.release_hands()
@@ -179,6 +190,72 @@ func _shoot(folder: String, shot: String) -> void:
 		"chest":
 			hud.open_bag(stage.world.chests[0])
 			await _wait(4)
+		"sit", "lie":
+			s.hold("ak47")
+			player.set_stance(PlayerController.Stance.CROUCH if shot == "sit" else PlayerController.Stance.PRONE)
+			await _wait(60)
+			_view(1.1, -0.2, 3.0)
+			await _wait(20)
+		"dusk", "night", "flashlight", "torch_night", "rain", "fog", "storm", "morning":
+			s.hold("torch" if shot == "torch_night" else "ak47")
+			stage.cycle.running = false
+			stage.cycle._was_night = shot != "dusk"
+			stage.cycle.skip_to({"dusk": 19.2, "night": 0.0, "flashlight": 0.0, "torch_night": 0.0, "morning": 6.6}.get(shot, 13.0))
+			var kinds := {"rain": SkyCycle.Weather.RAIN, "storm": SkyCycle.Weather.STORM, "fog": SkyCycle.Weather.FOG}
+			if kinds.has(shot):
+				stage.cycle.set_weather(kinds[shot], 999.0)
+			s.light_on = shot == "flashlight"
+			await _wait(700 if kinds.has(shot) else 40)
+		"outpost", "outpost_night", "outpost2", "outpost3":
+			stage.cycle.running = false
+			stage.cycle.skip_to(23.0 if shot == "outpost_night" else 11.0)
+			var camp := stage.outposts[{"outpost2": 1, "outpost3": 2}.get(shot, 0)]
+			s.hold("ak47")
+			player.teleport(stage.world.enemies.free_spot(camp + Vector3(-10, 0, 13), 0.0, 3.0), camp)
+			stage.world.enemies.give_truce(99.0)
+			_view(0.0, -0.18, 3.4)
+			await _wait(40)
+		"fight", "fight_lie":
+			s.hold("ak47")
+			stage.cycle.running = false
+			stage.cycle.skip_to(11.0)
+			for enemy in stage.world.enemies.enemies.duplicate():
+				stage.world.enemies.remove(enemy)
+			stage.world.enemies.give_truce(0.0)
+			for i in 4:
+				var enemy := stage.world.enemies.spawn(["soldier", "raider", "leader", "scout"][i], player.global_position + player.facing() * (7.0 + i * 1.2) + Vector3(i * 2.4 - 1.0, 0, 0))
+				enemy.hear(player.global_position)
+			if shot == "fight_lie":
+				player.set_stance(PlayerController.Stance.PRONE)
+			_view(0.0, -0.1, 3.2)
+			for i in 75:
+				s.vitals.health = maxf(s.vitals.health, 70.0)
+				await _wait(1)
+		"gate", "gate_night", "gate_open":
+			stage.cycle.running = false
+			stage.cycle.skip_to(22.0 if shot == "gate_night" else 11.0)
+			var gate := stage.world.gate
+			s.hold("ak47")
+			player.teleport(stage.world.ground(gate.front() + Vector3(2.5, 0, 9.0)), gate.global_position)
+			_view(0.0, -0.05, 3.4)
+			if shot != "gate":
+				s.inventory.add("gate_key", 3)
+				gate.start(s)
+				await _wait(260)
+			if shot == "gate_open":
+				gate.open()
+				await _wait(220)
+			await _wait(30)
+		"tent":
+			s.inventory.add("tent", 1)
+			s.hold("")
+			s.place("tent")
+			player.teleport(player.global_position, stage.world.home.global_position)
+			_view(0.5, -0.2, 3.6)
+			await _wait(40)
+		"done":
+			s.world.gate.passed.emit()
+			await get_tree().create_timer(1.2).timeout
 		"down":
 			s.take_hit(500, "a wolf", Vector3.ZERO)
 			_view(1.2, -0.25, 3.4)
