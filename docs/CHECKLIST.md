@@ -1,0 +1,58 @@
+# Development checklist
+
+A milestone is finished when its tests pass and Jeeva has played it and agreed.
+
+## Milestone 1: playable forest (waiting for play test)
+
+- [x] Godot project, input map, quality presets
+- [x] Main menu, settings, loading screen, pause menu
+- [x] Forest: terrain, river, waterfall, lake, mountains, trees, grass, rocks, abandoned camp
+- [x] Survivor with idle, walk, run, jump, fall and land animations
+- [x] Third-person camera with collision and zoom
+- [x] Keyboard and mouse, gamepad, touch
+- [x] Automated play test
+- [x] Browser build
+- [ ] Android build on a real phone
+- [ ] Play test by Jeeva
+
+## Milestone 2: play together
+
+- [ ] Nakama and PostgreSQL in Docker for development
+- [ ] Guest sign-in, username
+- [ ] Create room, invite code, join room
+- [ ] Headless Godot match server, 2 to 4 real players
+- [ ] Movement prediction and correction
+- [ ] Health, three lives, unconscious, revive, spectate
+
+## Milestone 3: survive
+
+- [ ] Hunger, thirst, stamina, temperature
+- [ ] Animals: grazing, fleeing, hunting players; footprints
+- [ ] Hunting, fruit, water, wood, stone
+- [ ] Inventory with weight, crafting, campfire, cooking, shelter
+
+## Milestone 4: complete Stage 1
+
+- [ ] Day and night (20-minute day, configurable), rain, thunder, fog, wind
+- [ ] Map with discovery, compass markers
+- [ ] Daily missions, hidden map, secret cave, three special objects
+- [ ] Hidden emergency life, forest flag, stage completion
+
+## Milestone 5: accounts and payments
+
+- [ ] Accounts, profile, friends, cloud save
+- [ ] Payment provider in test mode with verified webhooks
+- [ ] Rs 25 extra player slots (players 5 to 8), Rs 90 unlock for Stages 3 to 10
+- [ ] Payment history, failures, refunds
+- [ ] Google Play billing decision and enrolment
+
+## Milestone 6: Stages 2 to 10
+
+- [ ] One stage at a time, each tested before the next
+
+## Milestone 7: release
+
+- [ ] Performance pass on low-cost phones and browsers
+- [ ] Load, cheating and payment security tests
+- [ ] Production servers, backups, monitoring
+- [ ] Play Store listing, privacy policy, release builds

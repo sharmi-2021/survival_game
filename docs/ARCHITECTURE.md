@@ -1,0 +1,106 @@
+# Technical architecture
+
+Parts marked **M1** exist. The rest is the plan, with the milestone that builds it.
+
+## The whole system
+
+```
+ Android app / browser (Godot 4.7 client)
+        |  HTTPS + secure WebSocket (WSS)
+        v
+ Nakama ------------------------ PostgreSQL
+   accounts, profiles, friends,     players, rooms, progress,
+   rooms, invite codes, chat,       purchases, payment history
+   progress, purchase checks
+        |  starts a match, passes signed join tickets
+        v
+ Godot dedicated servers (headless, one process per room)
+   run the real game rules: movement, animals, health, items, missions
+        ^
+        |  payment webhooks (signed)
+ Payment provider --> purchase endpoint in Nakama --> PostgreSQL
+```
+
+### Why this split
+
+| Decision | Reason |
+|---|---|
+| Nakama for everything around the match | It already provides accounts, friends, chat, storage and matchmaking, and it stores its data in PostgreSQL. |
+| Headless Godot as the match server | The server must know the terrain, trees and physics to reject cheating. Running the same Godot project means movement code exists once. |
+| WebSocket transport | Browsers cannot open the raw UDP connections that Godot's default ENet transport uses. One transport for both platforms also lets Android and browser players share a room. |
+| Compatibility renderer (OpenGL ES 3 / WebGL 2) | The only Godot renderer that runs in browsers. It is also the safest one for low-cost Android phones. |
+| Web build without threads | It runs on any normal web host. Threaded builds need special cross-origin headers. |
+
+### Rules that keep it secure
+
+1. The client sends **inputs**, never results. The server decides positions, damage, items and progress.
+2. The client never tells the server that a payment succeeded. The provider's signed webhook does, and the backend confirms it with the provider before it unlocks anything.
+3. Secret keys live only in server environment variables, never in this repository or in the exported game.
+4. A paid fifth to eighth player gets a join ticket only after the server has seen the verified payment.
+
+### Multiplayer readiness already in M1
+
+- `PlayerInput` holds only a move vector, a run flag and a jump flag. `PlayerController` reads nothing else. In M2 the server fills the same fields from network packets.
+- Terrain, trees and rocks come from one seed, so a room only has to share a number instead of a map. Graphics quality never changes where a tree stands.
+- Movement runs in fixed physics ticks (60 per second), and drawing is interpolated separately.
+
+## Payments: decide before M5
+
+The game sells digital goods, so two sets of rules apply:
+
+- **Browser:** an Indian provider such as Razorpay or Cashfree works directly (UPI, cards, wallets).
+- **Google Play:** Play's own billing is the default. [Google's programme for India](https://support.google.com/googleplay/android-developer/answer/13306652) lets a game also offer another provider, but you must enrol, meet its conditions, report every sale, and still pay a service fee that is 4 percentage points lower.
+
+A purchase is stored against the player's account, not the device, so a stage bought in the browser also opens on Android.
+
+## Folder structure
+
+```
+project.godot               engine settings, input map, autoloads
+export_presets.cfg          browser and Android export settings
+default_bus_layout.tres     audio buses: Music, Effects, Ambience
+assets/
+  audio/                    generated sounds (WAV)
+  fonts/                    Oswald, Barlow (open licence)
+  models/                   survivor.glb, forest_kit.glb
+  shaders/                  terrain, foliage, bark, rock, water, waterfall, sky
+  textures/                 generated textures and leaf cards
+scenes/
+  ui/main_menu.tscn         first scene
+  player/player.tscn        character, collision, camera
+  world/forest_stage.tscn   Stage 1
+scripts/
+  autoload/                 always loaded
+    game_settings.gd          options and quality presets
+    scene_loader.gd           loading screen and scene changes
+    sound_bank.gd             short sounds
+  core/layers.gd            physics layer names
+  player/
+    player_input.gd           keyboard, gamepad, touch -> intents
+    player_controller.gd      movement rules
+    player_visual.gd          animation and footsteps
+    camera_rig.gd             third-person camera
+  world/
+    forest_stage.gd           builds the stage step by step
+    forest_terrain.gd         height, river, mountains, collision
+    river_water.gd            water surface, waterfall, spray
+    vegetation.gd             trees, plants, rocks, logs
+    grass_field.gd            grass around the camera
+    forest_ambience.gd        wind, river, birds
+    forest_kit.gd             reads models by name
+    materials.gd              shared materials
+  ui/
+    main_menu.gd, game_hud.gd, settings_panel.gd,
+    touch_controls.gd, compass.gd, ui_kit.gd
+tests/                      automated play test
+tools/                      scripts that generate the assets
+docs/                       this folder
+```
+
+Later milestones add `scripts/net/` (M2), `scripts/survival/`, `scripts/animals/` and `scripts/items/` (M3), `scripts/missions/` (M4), `server/` for Nakama modules, SQL migrations and Docker files (M2 and M5), and one scene per stage in `scenes/world/` (M6).
+
+## Mobile and browser performance
+
+- Trees, plants and rocks are drawn as MultiMeshes in 36 map regions. Trees swap to light versions with distance.
+- Grass exists only around the camera and is created as you walk.
+- Low, Medium and High change resolution scale, shadows, grass and draw distance. Phones start on Low, browsers on Medium, desktop on High.

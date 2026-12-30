@@ -1,0 +1,218 @@
+class_name TouchControls
+extends Control
+## On-screen joystick, look area and buttons. Every finger is tracked on its
+## own, so moving, looking and jumping work at the same time.
+##
+## The joystick presses the same input actions as the keyboard, with strength.
+
+signal pause_requested
+
+const STICK_RADIUS := 82.0
+const DEAD_ZONE := 0.14
+const RUN_AT := 1.28                 ## Push this far past the ring to run.
+const MOVE_ACTIONS: Array[StringName] = [&"move_left", &"move_right", &"move_forward", &"move_back"]
+
+var player: PlayerController
+
+var _stick_finger := -1
+var _stick_center := Vector2.ZERO
+var _stick_offset := Vector2.ZERO
+var _look_finger := -1
+var _button_fingers: Dictionary[int, String] = {}
+var _run_locked := false
+var _pinch: Dictionary[int, Vector2] = {}
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	resized.connect(queue_redraw)
+	visibility_changed.connect(release_all)
+
+
+func _margins() -> Vector2:
+	# keeps buttons clear of notches and rounded corners
+	if not OS.has_feature("mobile"):
+		return Vector2(34, 26)
+	var safe := DisplayServer.get_display_safe_area()
+	var window := Vector2(DisplayServer.window_get_size())
+	var to_ui := size.x / maxf(window.x, 1.0)
+	var side := maxf(safe.position.x, window.x - safe.end.x) * to_ui
+	return Vector2(maxf(34.0, side + 12.0), 26)
+
+
+func button_rects() -> Dictionary:
+	var m := _margins()
+	return {
+		"jump": Rect2(size.x - m.x - 112, size.y - m.y - 138, 112, 112),
+		"run": Rect2(size.x - m.x - 218, size.y - m.y - 88, 88, 88),
+		"pause": Rect2(size.x - m.x - 58, m.y, 58, 58),
+	}
+
+
+func stick_home() -> Vector2:
+	var m := _margins()
+	return Vector2(m.x + STICK_RADIUS + 26, size.y - m.y - STICK_RADIUS - 30)
+
+
+func _input(event: InputEvent) -> void:
+	if not is_visible_in_tree() or get_tree().paused:
+		return
+	if event is InputEventScreenTouch:
+		var at := _to_local(event.position)
+		if event.pressed:
+			_press(event.index, at)
+		else:
+			_release(event.index)
+		queue_redraw()
+	elif event is InputEventScreenDrag:
+		_drag(event.index, _to_local(event.position), event.screen_relative)
+
+
+func _to_local(at: Vector2) -> Vector2:
+	return get_global_transform().affine_inverse() * at
+
+
+func _press(finger: int, at: Vector2) -> void:
+	var rects := button_rects()
+	for button: String in rects:
+		if rects[button].grow(12).has_point(at):
+			_button_fingers[finger] = button
+			_button_down(button)
+			return
+	if at.x < size.x * 0.42 and _stick_finger < 0:
+		_stick_finger = finger
+		_stick_center = at       # the stick appears under the thumb
+		_stick_offset = Vector2.ZERO
+	elif _look_finger < 0:
+		_look_finger = finger
+		_pinch = {finger: at}
+	else:
+		_pinch[finger] = at      # a second finger on the look area zooms
+
+
+func _drag(finger: int, at: Vector2, relative: Vector2) -> void:
+	if finger == _stick_finger:
+		_stick_offset = at - _stick_center
+		_apply_stick()
+		queue_redraw()
+	elif _pinch.has(finger):
+		var before := _pinch_width()
+		_pinch[finger] = at
+		if _pinch.size() == 2 and player:
+			player.camera_rig.add_zoom((before - _pinch_width()) * 0.012)
+		elif finger == _look_finger and player:
+			player.camera_rig.add_look(relative, CameraRig.TOUCH_SPEED)
+
+
+func _pinch_width() -> float:
+	if _pinch.size() != 2:
+		return 0.0
+	var points := _pinch.values()
+	return points[0].distance_to(points[1])
+
+
+func _release(finger: int) -> void:
+	if finger == _stick_finger:
+		_stick_finger = -1
+		_stick_offset = Vector2.ZERO
+		_apply_stick()
+	_pinch.erase(finger)
+	if finger == _look_finger:
+		_look_finger = _pinch.keys()[0] if not _pinch.is_empty() else -1
+	_button_fingers.erase(finger)
+
+
+func _button_down(button: String) -> void:
+	match button:
+		"jump":
+			if player:
+				player.input.queue_jump()
+		"run":
+			_run_locked = not _run_locked
+			_apply_run(_run_locked)
+		"pause":
+			pause_requested.emit()
+
+
+func _apply_stick() -> void:
+	var raw := _stick_offset / STICK_RADIUS
+	var value := raw.limit_length(1.0)
+	if value.length() < DEAD_ZONE:
+		value = Vector2.ZERO
+	_set_action(&"move_left", -value.x)
+	_set_action(&"move_right", value.x)
+	_set_action(&"move_forward", -value.y)
+	_set_action(&"move_back", value.y)
+	_apply_run(_run_locked or raw.length() > RUN_AT)
+
+
+func _set_action(action: StringName, strength: float) -> void:
+	if strength > 0.0:
+		Input.action_press(action, strength)
+	elif Input.is_action_pressed(action):
+		Input.action_release(action)
+
+
+func _apply_run(on: bool) -> void:
+	if on:
+		Input.action_press(&"run")
+	elif Input.is_action_pressed(&"run"):
+		Input.action_release(&"run")
+
+
+func release_all() -> void:
+	if not is_inside_tree():
+		return
+	_stick_finger = -1
+	_look_finger = -1
+	_stick_offset = Vector2.ZERO
+	_button_fingers.clear()
+	_pinch.clear()
+	_run_locked = false
+	for action in MOVE_ACTIONS:
+		if Input.is_action_pressed(action):
+			Input.action_release(action)
+	_apply_run(false)
+	queue_redraw()
+
+
+func _exit_tree() -> void:
+	for action in MOVE_ACTIONS + [&"run"]:
+		if Input.is_action_pressed(action):
+			Input.action_release(action)
+
+
+func _draw() -> void:
+	var active := _stick_finger >= 0
+	var center := _stick_center if active else stick_home()
+	var strength := 0.62 if active else 0.36
+	draw_circle(center, STICK_RADIUS, Color(0, 0, 0, 0.20))
+	draw_arc(center, STICK_RADIUS, 0, TAU, 64, Color(UiKit.BONE, strength), 2.5, true)
+	var knob := center + _stick_offset.limit_length(STICK_RADIUS)
+	draw_circle(knob, 34, Color(UiKit.BONE, strength))
+	var pressed := _button_fingers.values()
+	var rects := button_rects()
+	for button: String in rects:
+		var rect: Rect2 = rects[button]
+		var c := rect.get_center()
+		var r := rect.size.x * 0.5
+		var on: bool = button in pressed or (button == "run" and _run_locked)
+		draw_circle(c, r, Color(UiKit.EMBER, 0.75) if on else Color(0, 0, 0, 0.34))
+		draw_arc(c, r, 0, TAU, 48, Color(UiKit.BONE, 0.6), 2.0, true)
+		_draw_icon(button, c, r * 0.40)
+
+
+func _draw_icon(button: String, c: Vector2, r: float) -> void:
+	var color := Color(UiKit.BONE, 0.95)
+	match button:
+		"jump":
+			draw_polyline([c + Vector2(-r, r * 0.25), c + Vector2(0, -r * 0.7), c + Vector2(r, r * 0.25)], color, 5.0, true)
+			draw_line(c + Vector2(-r * 0.8, r * 0.95), c + Vector2(r * 0.8, r * 0.95), color, 5.0, true)
+		"run":
+			for k in 2:
+				var x := (k - 0.75) * r * 1.1
+				draw_polyline([c + Vector2(x, -r * 0.8), c + Vector2(x + r * 0.8, 0), c + Vector2(x, r * 0.8)], color, 5.0, true)
+		"pause":
+			for x: float in [-0.42, 0.42]:
+				draw_line(c + Vector2(x * r, -r * 0.75), c + Vector2(x * r, r * 0.75), color, 5.0, true)

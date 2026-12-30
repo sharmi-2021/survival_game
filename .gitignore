@@ -1,0 +1,8 @@
+.godot/
+build/
+*.tmp
+*.keystore
+*.jks
+export_credentials.cfg
+.env
+.DS_Store
