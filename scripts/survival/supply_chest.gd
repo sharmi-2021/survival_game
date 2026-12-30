@@ -8,10 +8,38 @@ var title := "Chest"
 var mesh_name := "storage_box"
 var content := Inventory.new(20, 80.0)
 var was_opened := false
+var id := ""
 var is_drop := false                  ## Came down on a parachute.
 
 
+var _by_friend := false
+var _told := false
+
+
+## Another player took something out or put something in.
+func show_content(items: Dictionary) -> void:
+	_by_friend = true
+	content.slots.clear()
+	for item: String in items:
+		content.add(item, int(items[item]))
+	content.changed.emit()
+	_by_friend = false
+
+
+func _on_changed() -> void:
+	if _by_friend or _told:
+		return
+	_told = true
+	(func() -> void:                       # once, after everything has moved
+		_told = false
+		var items := {}
+		for slot in content.slots:
+			items[slot["id"]] = int(items.get(slot["id"], 0)) + int(slot["count"])
+		Net.sync.event("chest", [id, items])).call_deferred()
+
+
 func _ready() -> void:
+	content.changed.connect(_on_changed)
 	if mesh_name != "":
 		var box := MeshInstance3D.new()
 		box.mesh = ItemDb.mesh(mesh_name)

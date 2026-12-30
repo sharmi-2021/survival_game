@@ -56,6 +56,7 @@ func button_rects() -> Dictionary:
 		"sit": Rect2(size.x - m.x - 66, size.y - m.y - 58, 60, 60),
 		"lie": Rect2(size.x - m.x - 344, size.y - m.y - 159, 60, 60),
 		"light": Rect2(size.x - m.x - 210, m.y, 58, 58),
+		"wall": Rect2(size.x - m.x - 372, size.y - m.y - 238, 68, 68),
 		"reload": Rect2(size.x - m.x - 276, size.y - m.y - 160, 62, 62),
 		"use": Rect2(size.x - m.x - 296, size.y - m.y - 258, 84, 84),
 		"pause": Rect2(size.x - m.x - 58, m.y, 58, 58),
@@ -76,7 +77,13 @@ func _is_shown(button: String) -> bool:
 			return player.survivor.light_on or player.survivor.world.darkness() > 0.3
 		"reload":
 			return player.combat.is_gun()
+		"wall":
+			return _walls() > 0
 	return true
+
+
+func _walls() -> int:
+	return player.survivor.inventory.count("glow_wall") if player else 0
 
 
 func stick_home() -> Vector2:
@@ -196,6 +203,9 @@ func _button_down(button: String) -> void:
 		"light":
 			if player:
 				player.input.light_pressed.emit()
+		"wall":
+			if player:
+				player.survivor.quick("wall")
 		"reload":
 			if player:
 				player.survivor.quick("reload")
@@ -263,7 +273,7 @@ func _process(_delta: float) -> void:
 		return
 	if player.input.aim_held and not player.combat.is_ranged():
 		player.input.aim_held = false
-	var now := [player.interactor.target, player.survivor.held, player.input.aim_held, player.stance, player.survivor.light_on, _is_shown("light")]
+	var now := [player.interactor.target, player.survivor.held, player.input.aim_held, player.stance, player.survivor.light_on, _is_shown("light"), _walls()]
 	if now != _drawn_for:
 		_drawn_for = now
 		queue_redraw()
@@ -328,6 +338,12 @@ func _draw_icon(button: String, c: Vector2, r: float) -> void:
 			draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 1.0, -r * 0.24), c + Vector2(-r * 0.1, -r * 0.24), c + Vector2(r * 0.3, -r * 0.5), c + Vector2(r * 0.3, r * 0.5), c + Vector2(-r * 0.1, r * 0.24), c + Vector2(-r * 1.0, r * 0.24)]), color)
 			for k in 3:
 				draw_line(c + Vector2(r * 0.55, (k - 1) * r * 0.35), c + Vector2(r * 1.1, (k - 1) * r * 0.75), color, 3.0, true)
+		"wall":                            # three plates, and how many are left
+			for k in 3:
+				var tall := r * (1.35 if k == 1 else 1.1)
+				draw_rect(Rect2(c + Vector2((k - 1.5) * r * 0.72 + 1.5, r * 0.55 - tall), Vector2(r * 0.72 - 3.0, tall)), Color("6ff0dc"))
+			var font := UiKit.title_font()
+			draw_string(font, c + Vector2(-r * 1.5, r * 1.75), str(_walls()), HORIZONTAL_ALIGNMENT_CENTER, r * 3.0, 20, color)
 		"attack_left":
 			_draw_bullet(c, r)
 		"aim":

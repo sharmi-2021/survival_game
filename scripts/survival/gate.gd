@@ -65,14 +65,38 @@ func _prompt(s: Survivor) -> String:
 
 
 func start(survivor: Survivor) -> bool:
-	if state != State.LOCKED or not survivor.inventory.remove("gate_key", KEYS):
+	if state != State.LOCKED or survivor.inventory.count("gate_key") < KEYS:
 		return false
-	state = State.OPENING
-	_siren.play()
-	world.play("gate", global_position, 2.0, 14.0)
-	world.tell("The gate is opening. Stay close and hold out", "gate_key")
+	if Net.is_client():
+		Net.sync.ask("gate")
+	else:
+		begin()
 	survivor.note("gate_started")
 	return true
+
+
+## The motor starts. The keys are shared, so everybody's are used up.
+func begin() -> void:
+	if state == State.LOCKED:
+		_start_motor()
+		world.tell("The gate is opening. Stay close and hold out", "gate_key")
+
+
+func _start_motor() -> void:
+	state = State.OPENING
+	for survivor: Survivor in world.wildlife.survivors():
+		survivor.inventory.remove("gate_key", mini(KEYS, survivor.inventory.count("gate_key")))
+	_siren.play()
+	world.play("gate", global_position, 2.0, 14.0)
+
+
+## Client: what the host says.
+func follow(state_: State, progress_: float) -> void:
+	progress = progress_
+	if state_ == State.OPENING and state == State.LOCKED:
+		_start_motor()
+	elif state_ == State.OPEN and state != State.OPEN:
+		open()
 
 
 func seconds_left() -> int:
@@ -101,6 +125,8 @@ func _is_guarded() -> bool:
 func _physics_process(delta: float) -> void:
 	match state:
 		State.OPENING:
+			if Net.is_client():
+				return
 			if _is_guarded():
 				progress += delta
 			while _wave < WAVES.size() and progress >= float(WAVES[_wave][0]):
@@ -113,6 +139,8 @@ func _physics_process(delta: float) -> void:
 				_slide = minf(1.0, _slide + delta / 2.6)
 				for i in 2:
 					_doors[i].position.x = ([-1.0, 1.0][i] as float) * (1.25 + 2.45 * smoothstep(0.0, 1.0, _slide))
+			if Net.is_client():
+				return
 			for survivor: Survivor in world.wildlife.survivors():
 				if survivor.world != world or survivor.vitals.is_down:
 					continue
@@ -140,6 +168,7 @@ func open() -> void:
 	_siren.stop()
 	_blocker.queue_free()
 	world.play("gate", global_position, 4.0, 18.0, 0.9)
-	world.tell("The gate is open. Go through", "gate_key")
+	if not Net.is_client():
+		world.tell("The gate is open. Go through", "gate_key")
 	for survivor: Survivor in world.wildlife.survivors():
 		survivor.note("gate_open")

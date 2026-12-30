@@ -42,6 +42,8 @@ static func survivor(surface_name: String, outfit := Color.WHITE) -> Material:
 			look = {"roughness": 0.75, "brightness": 1.5}
 		"Fur":
 			look = {"roughness": 0.92, "brightness": 2.0}
+		"Glow":
+			look = {"roughness": 0.35, "brightness": 1.0, "glow": 0.8}
 		"Leather":
 			look["roughness"] = 0.6
 	var key := "survivor_" + surface_name

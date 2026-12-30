@@ -126,6 +126,8 @@ func _draw() -> void:
 	for enemy in _survivor.world.enemies.enemies:
 		if enemy.is_fighting():                       # they give themselves away
 			_dot(middle + to_map(enemy.global_position).limit_length(RADIUS - 6.0), 4.6, ENEMY)
+	for id: int in Net.sync.remotes:
+		_dot(middle + to_map(Net.sync.remotes[id].global_position).limit_length(RADIUS - 6.0), 5.4, Net.color_of(id))
 	if way != Vector3.INF:
 		var at := to_map(way).limit_length(RADIUS - 7.0)
 		draw_dashed_line(middle, middle + at, SurvivalHud.WAY, 2.0, 6.0)

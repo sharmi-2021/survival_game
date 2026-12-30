@@ -4,6 +4,7 @@ extends Node
 ## placing, fishing. How a gun behaves is written in ItemDb.
 
 signal fired(id: String)
+signal hit(at: Vector3, damage: float, head: bool, down: bool)   ## A shot or swing reached a body.
 
 enum Fishing { NONE, WAITING, BITING }
 
@@ -27,6 +28,9 @@ var draw := 0.0                       ## 0..1, how far the bow is drawn.
 var fishing := Fishing.NONE
 var float_at := Vector3.ZERO
 
+var target_in_sight := 0              ## Under the crosshair: 0 = nothing, 1 = a body, 2 = its head.
+
+var _look_wait := 0
 var _cooldown := 0.0
 var _hit_in := -1.0
 var _was_attacking := false
@@ -118,6 +122,10 @@ func _physics_process(delta: float) -> void:
 			_use_held()
 	if fishing != Fishing.NONE:
 		_update_fishing(delta)
+	_look_wait -= 1
+	if _look_wait <= 0:
+		_look_wait = 3
+		target_in_sight = _look_for_target()
 	_body.visual.set_aim(item().get("ranged", ""), aim, _body.camera_rig.pitch, draw)
 	var rig := _body.camera_rig
 	rig.aim = aim
@@ -125,6 +133,22 @@ func _physics_process(delta: float) -> void:
 	rig.sight_fov = item().get("zoom", BOW_ZOOM)
 	rig.scoped = is_scoped()
 	_body.visual.visible = not rig.scoped
+
+
+## Would a shot reach an enemy or animal now?
+func _look_for_target() -> int:
+	if not is_ranged() or _survivor.vitals.is_down:
+		return 0
+	var line := _line_of_fire(float(item().get("range", BOW_RANGE)))
+	var from: Vector3 = line[0]
+	var path: Vector3 = line[1]
+	var reach: float = float(line[2]) + 0.6
+	var query := PhysicsRayQueryParameters3D.create(from, from + path * reach, Layers.WORLD)
+	var wall := _body.get_world_3d().direct_space_state.intersect_ray(query)
+	if not wall.is_empty():
+		reach = from.distance_to(wall["position"])
+	var found := _survivor.world.ray_hit(from, path, reach, 0.10 if GameSettings.use_touch_controls() else 0.0)
+	return 0 if found.is_empty() else 2 if found["head"] else 1
 
 
 # --- Hand tools ----------------------------------------------------------------------
@@ -185,6 +209,10 @@ func _strike() -> void:
 		var solid := wall["collider"] as Node
 		if solid.is_in_group(&"ground") and down == 0.0:
 			continue
+		var cover := GlowWall.from_ray(wall)
+		if cover:
+			cover.take(tool.get("damage", 6.0), at)
+			return
 		var stone: bool = solid.is_in_group(&"rock")
 		world.play("mine" if stone else ("chop" if solid.is_in_group(&"wood") else "place"), at, -3.0)
 		world.puff(at, Color(0.55, 0.53, 0.5, 0.8) if stone else Color(0.45, 0.32, 0.19, 0.9), 9, 2.0, 0.09)
@@ -207,15 +235,27 @@ func _hurt_animal(hit: Dictionary, damage: float, at: Vector3) -> void:
 	fired.emit("hit")
 	if target is Enemy:
 		var enemy := target as Enemy
-		enemy.take_damage(damage * (2.4 if hit["head"] else 1.0), _body.global_position, hit["head"])
+		damage *= 2.4 if hit["head"] else 1.0
+		enemy.take_damage(damage, _body.global_position, hit["head"])
+		self.hit.emit(at, enemy.after_armor(damage, hit["head"]), hit["head"], enemy.is_dead())
 		if enemy.is_dead():
-			_survivor.notice.emit("%s down%s" % [enemy.title(), ". Headshot!" if hit["head"] else ""], "")
-			_survivor.note("enemy_down")
+			credit(enemy.title(), "", hit["head"])
 		return
 	var animal := target as Animal
-	animal.take_damage(damage * (1.8 if hit["head"] else 1.0), _body.global_position)
+	damage *= 1.8 if hit["head"] else 1.0
+	animal.take_damage(damage, _body.global_position)
+	self.hit.emit(at, damage, hit["head"], animal.is_dead())
 	if animal.is_dead():
-		_survivor.notice.emit("You hunted a %s" % animal.kind, "raw_meat")
+		credit("", animal.kind, hit["head"])
+
+
+## This player brought down an enemy or an animal (one of the two is "").
+func credit(enemy: String, animal: String, head: bool) -> void:
+	if enemy != "":
+		_survivor.notice.emit("%s down%s" % [enemy, ". Headshot!" if head else ""], "")
+		_survivor.note("enemy_down")
+	else:
+		_survivor.notice.emit("You hunted a %s" % animal, "raw_meat")
 		_survivor.note("hunted")
 
 
@@ -381,10 +421,13 @@ func _shoot_gun(gun: Dictionary) -> void:
 			sum["damage"] += float(gun["damage"])
 			sum["head"] = sum["head"] or hit["head"]
 			hits[animal] = sum
+		elif GlowWall.from_ray(wall):
+			GlowWall.from_ray(wall).take(float(gun["damage"]), wall["position"])
 		elif not wall.is_empty() and i < 3:
 			world.puff(wall["position"], Color(0.5, 0.45, 0.38, 0.8), 6, 2.0, 0.11)
 	_survivor.note("shot")
 	fired.emit(_survivor.held)
+	Net.sync.shot(_survivor.held, from, direction)
 	for hit: Dictionary in hits.values():
 		_hurt_animal(hit, hit["damage"], hit["at"])
 	world.loud_noise(from, gun["noise"])
@@ -432,6 +475,8 @@ func _fly_arrows(delta: float) -> void:
 		elif not wall.is_empty():
 			var at: Vector3 = wall["position"]
 			world.play("arrow_hit", at, -4.0)
+			if GlowWall.from_ray(wall):
+				GlowWall.from_ray(wall).take(arrow["damage"], at)
 			world.drop("arrow", 1, at) if at.y - world.terrain.height_at(at.x, at.z) < 0.6 else _stick(at, direction)
 			node.queue_free()
 			_arrows.remove_at(i)

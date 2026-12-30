@@ -27,9 +27,13 @@ var wildlife: Wildlife
 var health := 1.0
 var state := State.IDLE
 var herd := 0
+var nid := 0                          ## The same on every device.
+var is_puppet := false                ## Shows what the host says, thinks nothing.
+var carcass: Interactable             ## The meat, once it is dead.
 
 var _info: Dictionary
 var _animations: AnimationPlayer
+var _goal := Vector3.INF
 var _skip := 0
 var _saved_time := 0.0
 var _heading := 0.0
@@ -97,6 +101,9 @@ func _physics_process(delta: float) -> void:
 	_animations.advance(delta)
 	if state == State.DEAD:
 		return
+	if is_puppet:
+		_follow_goal(delta)
+		return
 	_state_time -= delta
 	_attack_wait -= delta
 	_call_wait -= delta
@@ -106,6 +113,30 @@ func _physics_process(delta: float) -> void:
 		_decide()
 	_bite(delta)
 	_move(delta)
+	_animate()
+
+
+## Client: news from the host.
+func follow(at: Vector3, heading: float, speed: float, state_: State) -> void:
+	_goal = at
+	_want_heading = heading
+	_speed = speed
+	if state_ == State.DEAD and state != State.DEAD:
+		global_position = at
+		_die()
+	elif state != State.DEAD and state_ != state:
+		state = state_
+		if state_ in [State.FLEE, State.HUNT]:
+			_call()
+
+
+func _follow_goal(delta: float) -> void:
+	if _goal == Vector3.INF:
+		return
+	_heading = lerp_angle(_heading, _want_heading, 1.0 - exp(-9.0 * delta))
+	_goal += forward() * _speed * delta
+	var at := global_position.lerp(_goal, 1.0 - exp(-9.0 * delta)) if global_position.distance_to(_goal) < 8.0 else _goal
+	_stand(at, delta)
 	_animate()
 
 
@@ -229,7 +260,10 @@ func _bite(delta: float) -> void:
 	_bite_at -= delta
 	if _bite_at < 0.0 and is_instance_valid(_prey) and not _prey.vitals.is_down:
 		var to := _prey.body.global_position - global_position
-		if to.length() < ATTACK_RANGE * 1.25 and absf(to.y) < 1.5:
+		var wall := wildlife.world.enemies.first_wall(global_position + Vector3.UP * 0.6, _prey.body.global_position + Vector3.UP * 0.6)
+		if GlowWall.from_ray(wall):               # bites the wall instead
+			GlowWall.from_ray(wall).take(float(_info["damage"]) * 2.0, wall["position"])
+		elif to.length() < ATTACK_RANGE * 1.25 and absf(to.y) < 1.5:
 			wildlife.world.play("bite", global_position, -2.0)
 			_prey.take_hit(_info["damage"], "a " + kind, global_position)
 
@@ -268,6 +302,8 @@ func _open(yaw: float, ahead: float) -> bool:
 	if absf(at.x) > EDGE or absf(at.z) > EDGE:
 		return false
 	var terrain := wildlife.world.terrain
+	if wildlife.world.is_walled(at, float(_info["radius"]) + 0.2):
+		return false
 	return terrain.shore_distance(at.x, at.z) > 0.7 and terrain.normal_at(at.x, at.z).y > 0.70
 
 
@@ -293,6 +329,12 @@ func _move(delta: float) -> void:
 	if world.terrain.shore_distance(at.x, at.z) < 0.2:
 		at = global_position
 		_speed = 0.0
+	_stand(world.keep_out(at, float(_info["radius"]) + 0.1), delta)
+
+
+## Puts the animal on the ground at `at`, leaning with the slope.
+func _stand(at: Vector3, delta: float) -> void:
+	var world := wildlife.world
 	at.y = world.terrain.height_at(at.x, at.z)
 	_track_distance += Vector2(at.x - global_position.x, at.z - global_position.z).length()
 	if _track_distance > float(_info["stride"]):
@@ -345,6 +387,9 @@ func ray_distance(from: Vector3, direction: Vector3, thickness := 0.0) -> Dictio
 
 func take_damage(amount: float, from: Vector3) -> void:
 	if state == State.DEAD:
+		return
+	if is_puppet:
+		Net.sync.hurt(false, nid, amount, false, from)
 		return
 	health -= amount
 	if health <= 0.0:

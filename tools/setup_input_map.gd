@@ -29,6 +29,7 @@ const BINDINGS := {
 	"quick_drink": [KEY_H],
 	"quick_heal": [KEY_X],
 	"quick_cook": [KEY_C],
+	"quick_wall": [KEY_N, "mouse:%d" % MOUSE_BUTTON_MIDDLE],
 	"belt_1": [KEY_1],
 	"belt_2": [KEY_2],
 	"belt_3": [KEY_3],

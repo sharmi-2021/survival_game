@@ -13,7 +13,9 @@ const ANIMAL_LABEL_RANGE := 70.0
 const PICKUP_RANGE := 2.6
 const PICKUP_ROWS := 4
 const WAY := Color("4fd0ff")           ## Colour of the chosen destination.
-const QUICK: Array[Array] = [["hunger", "G", "canned_food", "Eat"], ["thirst", "H", "flask_clean", "Drink"], ["health", "X", "medkit", "Heal"], ["cook", "C", "campfire", "Cook"]]
+const QUICK: Array[Array] = [["hunger", "G", "canned_food", "Eat"], ["thirst", "H", "flask_clean", "Drink"], ["health", "X", "medkit", "Heal"], ["cook", "C", "campfire", "Cook"], ["wall", "N", "glow_wall", "Wall"]]
+const AIM_RED := Color("ff2d22")
+const HIT_TIME := 0.9
 
 var stage: ForestStage
 var goals := Goals.new()
@@ -33,6 +35,8 @@ var _bars := Control.new()
 var _center := Control.new()
 var _hurt := 0.0
 var _hit_mark := 0.0
+var _hit_kind := 0                    ## 0 = body, 1 = head, 2 = brought down.
+var _wounds: Array[Dictionary] = []  ## Red points where shots went in: at, damage, head, left.
 var _hits: Array[Array] = []           ## [from where, seconds left] of the last hits.
 var _shown: Array = []
 var _near: Array[Interactable] = []
@@ -133,9 +137,7 @@ func follow(survivor: Survivor) -> void:
 			message("Night is here. Enemies come for you in the dark", "")
 			message("Tap the light button, or sleep in a tent" if GameSettings.use_touch_controls() else "Press T for your flashlight, or sleep in a tent", "flashlight"))
 		cycle.morning_came.connect(func() -> void: message("Good morning. You made it through the night", ""))
-	survivor.combat.fired.connect(func(what: String) -> void:
-		if what == "hit":
-			_hit_mark = 1.0)
+	survivor.combat.hit.connect(_on_hit)
 	goals.follow(survivor)
 	goals.changed.connect(_refresh_goal)
 	goals.finished.connect(func(text: String) -> void:
@@ -187,11 +189,12 @@ func _refresh_belt() -> void:
 		button.is_chosen = id != "" and id == _survivor.held
 	for i in QUICK.size():
 		var what: String = QUICK[i][0]
-		var id := ("campfire" if _survivor.inventory.count("raw_meat") == 0 else "cooked_meat") if what == "cook" else _survivor.best_for(what)
+		var id := ("campfire" if _survivor.inventory.count("raw_meat") == 0 else "cooked_meat") if what == "cook" else ("glow_wall" if _survivor.inventory.count("glow_wall") > 0 else "") if what == "wall" else _survivor.best_for(what)
 		var button := _quick_buttons[i]
 		button.show_item(id if id != "" else String(QUICK[i][2]), _survivor.inventory.count(id) if id != "" and what != "cook" else 0,
 			"" if GameSettings.use_touch_controls() else String(QUICK[i][1]))
 		button.modulate.a = 1.0 if id != "" else 0.45
+		button.visible = what != "wall" or not GameSettings.use_touch_controls()      # touch has a bigger one
 
 
 ## Things within reach that can be taken with one tap.
@@ -271,7 +274,11 @@ func _process(delta: float) -> void:
 	for hit in _hits:
 		hit[1] -= delta
 	_hits = _hits.filter(func(hit: Array) -> bool: return hit[1] > 0.0)
-	_hit_mark = maxf(0.0, _hit_mark - delta * 3.5)
+	_hit_mark = maxf(0.0, _hit_mark - delta * (1.8 if _hit_kind == 2 else 3.0))
+	for wound in _wounds:
+		wound["left"] -= delta
+	while not _wounds.is_empty() and _wounds[0]["left"] <= 0.0:
+		_wounds.pop_front()
 	var interactor := _survivor.body.interactor
 	var text := interactor.prompt
 	if text != "" and not GameSettings.use_touch_controls():
@@ -364,8 +371,39 @@ func _draw_heart(at: Vector2, full: bool) -> void:
 	_bars.draw_polyline(points, Color(UiKit.BONE, 0.85 if full else 0.45), 1.5, true)
 
 
+func _on_hit(at: Vector3, damage: float, head: bool, down: bool) -> void:
+	_hit_mark = 1.0
+	_hit_kind = 2 if down else 1 if head else 0
+	_wounds.append({"at": at, "damage": roundi(damage), "head": head, "left": HIT_TIME, "side": randf_range(-14.0, 14.0)})
+	if _wounds.size() > 12:
+		_wounds.pop_front()
+
+
+## A red point where every shot went in, and how much it hurt.
+func _draw_wounds() -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return
+	var to_ui := _center.get_global_transform().affine_inverse()
+	var font := UiKit.title_font()
+	for wound in _wounds:
+		if camera.is_position_behind(wound["at"]):
+			continue
+		var share: float = wound["left"] / HIT_TIME
+		var alpha := minf(1.0, share * 2.0)
+		var at := to_ui * camera.unproject_position(wound["at"])
+		_center.draw_circle(at, 7.0 + 9.0 * (1.0 - share), Color(AIM_RED, 0.30 * alpha))
+		_center.draw_circle(at, 4.6, Color(0, 0, 0, 0.6 * alpha))
+		_center.draw_circle(at, 3.4, Color(AIM_RED, alpha))
+		var number := at + Vector2(16.0 + wound["side"], -14.0 - 34.0 * (1.0 - share))
+		var big := 30 if wound["head"] else 23
+		_center.draw_string_outline(font, number, str(wound["damage"]), HORIZONTAL_ALIGNMENT_LEFT, -1, big, 6, Color(0, 0, 0, 0.85 * alpha))
+		_center.draw_string(font, number, str(wound["damage"]), HORIZONTAL_ALIGNMENT_LEFT, -1, big, Color(Color("ffd34d") if wound["head"] else Color("ff6a5e"), alpha))
+
+
 func _draw_center() -> void:
 	_draw_markers()
+	_draw_wounds()
 	var middle := size * 0.5
 	var combat := _survivor.combat
 	if combat.is_scoped():
@@ -374,16 +412,26 @@ func _draw_center() -> void:
 		var spread := lerpf(26.0, 9.0, maxf(combat.aim * 0.7, combat.draw))
 		if combat.is_gun():                    # as wide as the shots really stray
 			spread = maxf(5.0, combat.spread() / deg_to_rad(get_viewport().get_camera_3d().fov) * size.y)
-		var alpha := lerpf(0.35, 0.95, combat.aim)
+		var red := combat.target_in_sight > 0
+		var alpha := 1.0 if red else lerpf(0.35, 0.95, combat.aim)
+		var color := AIM_RED if red else Color(UiKit.BONE, alpha)
 		for direction: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 			_center.draw_line(middle + direction * spread, middle + direction * (spread + 9.0), Color(0, 0, 0, alpha * 0.6), 4.0)
-			_center.draw_line(middle + direction * spread, middle + direction * (spread + 9.0), Color(UiKit.BONE, alpha), 2.0)
-		_center.draw_circle(middle, 1.8, Color(UiKit.BONE, alpha))
+			_center.draw_line(middle + direction * spread, middle + direction * (spread + 9.0), color, 3.0 if red else 2.0)
+		if red:                                # a shot would hit now
+			_center.draw_circle(middle, 5.0, Color(0, 0, 0, 0.55))
+			_center.draw_circle(middle, 3.6, AIM_RED)
+			if combat.target_in_sight == 2:
+				_center.draw_arc(middle, 9.0, 0, TAU, 28, AIM_RED, 2.0, true)
+		else:
+			_center.draw_circle(middle, 1.8, color)
 		if combat.draw > 0.0:
 			_center.draw_arc(middle, 32.0, -PI * 0.5, -PI * 0.5 + TAU * combat.draw, 40, UiKit.EMBER, 3.0, true)
 	if _hit_mark > 0.0:
 		for direction: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
-			_center.draw_line(middle + direction * 7.0, middle + direction * 14.0, Color(1, 1, 1, _hit_mark), 2.5, true)
+			var long := [15.0, 17.0, 22.0][_hit_kind] as float
+			_center.draw_line(middle + direction * 7.0, middle + direction * long, Color(0, 0, 0, _hit_mark * 0.6), 5.5, true)
+			_center.draw_line(middle + direction * 7.0, middle + direction * long, Color(AIM_RED, _hit_mark), 3.0 if _hit_kind < 2 else 4.5, true)
 	var interactor := _survivor.body.interactor
 	var progress := maxf(maxf(interactor.progress(), _survivor.craft_progress()), combat.reload_progress())
 	if progress > 0.0:
@@ -415,6 +463,7 @@ func _draw_markers() -> void:
 	var to_ui := _center.get_global_transform().affine_inverse()
 	_draw_animals(camera, to_ui)
 	_draw_enemies(camera, to_ui)
+	_draw_friends(camera, to_ui)
 	_draw_waypoint(camera, to_ui)
 	if _survivor.combat.aim > 0.5:
 		return
@@ -482,6 +531,34 @@ func _draw_gate() -> void:
 	_center.draw_rect(Rect2(bar.position, Vector2(bar.size.x * share, bar.size.y)), color)
 
 
+## Name, health and distance over every friend, also through trees.
+func _draw_friends(camera: Camera3D, to_ui: Transform2D) -> void:
+	var font := UiKit.body_font()
+	if Net.is_client() and Net.sync.silent > WorldSync.LOST_AFTER:
+		var text := "Waiting for the host's device"
+		var left := Vector2((size.x - font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x) * 0.5, size.y * 0.34)
+		_center.draw_string_outline(font, left, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, 6, Color(0, 0, 0, 0.85))
+		_center.draw_string(font, left, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, Color("ffcf8a"))
+	for id: int in Net.sync.remotes:
+		var friend := Net.sync.remotes[id]
+		if camera.is_position_behind(friend.global_position):
+			continue
+		var at := to_ui * camera.unproject_position(friend.global_position + Vector3.UP * (friend.eye_height() + 0.62))
+		var color := Net.color_of(id)
+		var text := Net.name_of(id)
+		var distance := friend.global_position.distance_to(_survivor.body.global_position)
+		if friend.vitals.is_down:
+			text += " needs help"
+			color = Color("ff5a4d")
+		if distance > 12.0:
+			text += "  %d m" % roundi(distance)
+		var left := at + Vector2(-font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x * 0.5, -10)
+		_center.draw_string_outline(font, left, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 5, Color(0, 0, 0, 0.85))
+		_center.draw_string(font, left, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, color)
+		_center.draw_rect(Rect2(at + Vector2(-25, -5), Vector2(50, 6)), Color(0, 0, 0, 0.7))
+		_center.draw_rect(Rect2(at + Vector2(-24, -4), Vector2(48 * friend.vitals.health / 100.0, 4)), color)
+
+
 ## A red mark over enemies that are attacking.
 func _draw_enemies(camera: Camera3D, to_ui: Transform2D) -> void:
 	var font := UiKit.body_font()
@@ -544,7 +621,8 @@ func _draw_scope(middle: Vector2) -> void:
 		_center.draw_line(middle + direction * radius * 0.45, middle + direction * radius, Color(0, 0, 0, 0.9), 4.0, true)
 	for k in range(1, 4):
 		_center.draw_line(middle + Vector2(-6, k * radius * 0.11), middle + Vector2(6, k * radius * 0.11), Color(0, 0, 0, 0.85), 1.5, true)
-	_center.draw_circle(middle, 2.0, Color("ff4d43"))
+	var hot := _survivor.combat.target_in_sight > 0
+	_center.draw_circle(middle, 4.0 if hot else 2.0, AIM_RED if hot else Color(0, 0, 0, 0.85))
 
 
 func _edge(points: Array, outside: Color, inside: Color) -> void:

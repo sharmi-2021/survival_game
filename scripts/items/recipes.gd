@@ -15,6 +15,7 @@ const ALL: Array[Dictionary] = [
 	{"makes": "campfire", "count": 1, "needs": {"wood": 4, "stone": 4}, "seconds": 2.0},
 	{"makes": "shelter", "count": 1, "needs": {"wood": 10, "leaves": 12, "rope": 2}, "seconds": 4.0},
 	{"makes": "tent", "count": 1, "needs": {"wood": 4, "leaves": 12, "rope": 3}, "seconds": 4.0},
+	{"makes": "glow_wall", "count": 1, "needs": {"stone": 3, "leaves": 2}, "seconds": 1.5},
 	{"makes": "storage_box", "count": 1, "needs": {"wood": 8, "rope": 1}, "seconds": 3.0},
 	{"makes": "bandage", "count": 1, "needs": {"herb": 2, "leaves": 2}, "seconds": 1.5},
 	{"makes": "fruit_salad", "count": 1, "needs": {"berries": 3, "apple": 2}, "seconds": 1.5},

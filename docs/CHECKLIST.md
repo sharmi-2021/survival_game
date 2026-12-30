@@ -53,6 +53,8 @@ Jeeva chose the free way: one player hosts and shares a room code. The server ve
 - [x] Sit, lie down, flashlight, tent
 - [x] Enemies: six kinds, three camps, patrols, night raids
 - [x] Three keys, gate, last fight, stage completion, next stage
+- [x] Aim point turns red on a target, red hit marks with the damage
+- [x] Glow wall: quick cover against shots, bandits and animals
 - [x] Stage 2, Frozen Valley: first version with snow
 - [ ] Map with discovery, compass markers
 - [ ] Daily missions, hidden map, secret cave, three special objects

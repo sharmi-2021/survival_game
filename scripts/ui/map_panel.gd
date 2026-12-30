@@ -332,6 +332,11 @@ func _draw_map() -> void:
 		if enemy.is_fighting():
 			_map.draw_circle(to_screen(enemy.global_position), 7.0, Color(0, 0, 0, 0.8))
 			_map.draw_circle(to_screen(enemy.global_position), 5.0, Minimap.ENEMY)
+	for id: int in Net.sync.remotes:
+		var friend_at := to_screen(Net.sync.remotes[id].global_position)
+		_map.draw_circle(friend_at, 8.5, Color(0, 0, 0, 0.8))
+		_map.draw_circle(friend_at, 6.5, Net.color_of(id))
+		_label(friend_at + Vector2(0, 32), Net.name_of(id))
 	if goal:
 		SurvivalHud.draw_pin(_map, to_screen(goal.position()), 1.0)
 	var turn := Vector2.UP.rotated(-survivor.body.visual.rotation.y).angle()

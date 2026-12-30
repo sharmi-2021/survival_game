@@ -11,6 +11,8 @@ var gesture := "gather"            ## Animation while holding. Empty for none.
 var active := true
 var item := ""                     ## Item id when taking it is all there is to do.
 var state := {}                    ## {"left": amount} for things that can be taken.
+var id := ""                       ## The same on every device, for things that can be taken.
+var set_left: Callable             ## func(left: int): somebody took from it.
 var loot := false                  ## Guns, equipment and supplies: shown from further away.
 
 

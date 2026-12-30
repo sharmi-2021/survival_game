@@ -21,7 +21,6 @@ var skill := 1.0
 var kills := 0
 
 var _start := Vector3.ZERO
-var _truce := 0.0
 var _raids_left := 0
 var _raid_wait := 0.0
 
@@ -32,6 +31,8 @@ func populate(start: Vector3, camps: Array[Vector3]) -> void:
 	for i in camps.size():
 		_build_camp(camps[i], i)
 		await Pace.breathe()
+		if Net.is_client():
+			continue
 		var team: Array = CAMP_TEAMS[i % CAMP_TEAMS.size()].duplicate()
 		for extra in roundi((amount - 1.0) * 3.0):
 			team.append("soldier")
@@ -40,6 +41,8 @@ func populate(start: Vector3, camps: Array[Vector3]) -> void:
 			enemy.home = camps[i]
 			enemy.key_holder = kind == "leader"
 			await Pace.breathe()
+	if Net.is_client():
+		return
 	for i in roundi(3 * amount):
 		_spawn_patrol()
 		await Pace.breathe()
@@ -47,7 +50,7 @@ func populate(start: Vector3, camps: Array[Vector3]) -> void:
 
 func _build_camp(at: Vector3, index: int) -> void:
 	for i in 2:
-		var spot := free_spot(at + Vector3.FORWARD.rotated(Vector3.UP, index + i * 2.4) * 4.6, 0.0, 1.0)
+		var spot := free_spot(at + Vector3.FORWARD.rotated(Vector3.UP, index + i * 2.4) * 4.6, 0.0, 1.0, world._rng)
 		var to := at - spot
 		world.scenery("tent", spot, atan2(-to.x, -to.z), Vector3(2.2, 1.3, 2.4), Vector3(0.0, 0.65, 0.0))
 	for i in 3:
@@ -73,8 +76,20 @@ func spawn(kind: String, at: Vector3) -> Enemy:
 	enemy.skill = skill
 	enemy.position = world.ground(at)
 	enemy.home = enemy.position
+	enemy.nid = world.new_nid()
+	enemy.is_puppet = Net.is_client()
 	add_child(enemy)
 	enemies.append(enemy)
+	return enemy
+
+
+## Client: the enemy that the host calls `nid`.
+func puppet(nid: int, kind: String, at: Vector3) -> Enemy:
+	for enemy in enemies:
+		if enemy.nid == nid:
+			return enemy
+	var enemy := spawn(kind, at)
+	enemy.nid = nid
 	return enemy
 
 
@@ -101,11 +116,15 @@ func alive() -> int:
 
 
 func on_night() -> void:
+	if Net.is_client():
+		return
 	_raids_left = 3
 	_raid_wait = 12.0
 
 
 func on_morning() -> void:
+	if Net.is_client():
+		return
 	_raids_left = 0
 	for enemy in enemies.duplicate():
 		var player := nearest_survivor(enemy.global_position)
@@ -114,13 +133,13 @@ func on_morning() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	_truce = maxf(0.0, _truce - delta)
 	if _raids_left > 0:
 		_raid_wait -= delta
 		if _raid_wait <= 0.0:
 			_raids_left -= 1
 			_raid_wait = 55.0
-			var player := nearest_survivor(_start)
+			var awake: Array = world.wildlife.survivors().filter(func(s: Survivor) -> bool: return s.world == world and not s.vitals.is_down)
+			var player: Survivor = awake.pick_random() if not awake.is_empty() else null
 			if player:
 				var team: Array = [["scout", "scout"], ["soldier", "raider"], ["soldier", "scout", "raider"]][2 - _raids_left]
 				for extra in roundi((amount - 1.0) * 3.0):
@@ -152,7 +171,10 @@ func on_killed(enemy: Enemy) -> void:
 		world.drop("gate_key", 1, at + Vector3(0.0, 0, 0.8), true)
 	kills += 1
 	killed.emit(enemy)
-	world.later(30.0, func() -> void: remove(enemy))
+	var ref := enemy.get_instance_id()       # the stage may remove it earlier
+	world.later(30.0, func() -> void:
+		if is_instance_id_valid(ref):
+			remove(instance_from_id(ref) as Enemy))
 	if enemy.roam > 20.0 and not enemy.is_hunter and enemy.kind == "soldier":
 		world.later(RESPAWN_PATROL, _spawn_patrol)
 
@@ -161,16 +183,29 @@ func on_killed(enemy: Enemy) -> void:
 
 ## After losing a life the player gets some seconds to find cover.
 func give_truce(seconds: float) -> void:
-	_truce = seconds
+	for survivor: Survivor in world.wildlife.survivors():
+		survivor.hidden_left = seconds
 
 
 func nearest_survivor(at: Vector3) -> Survivor:
-	return null if _truce > 0.0 else world.wildlife.nearest_survivor(at)
+	var best: Survivor = null
+	var best_distance := INF
+	for survivor: Survivor in world.wildlife.survivors():
+		var distance := survivor.body.global_position.distance_squared_to(at)
+		if distance < best_distance and not survivor.vitals.is_down and survivor.hidden_left <= 0.0 and survivor.world == world:
+			best_distance = distance
+			best = survivor
+	return best
 
 
 func clear_line(from: Vector3, to: Vector3) -> bool:
+	return first_wall(from, to).is_empty()
+
+
+## What stands between two points, or an empty dictionary.
+func first_wall(from: Vector3, to: Vector3) -> Dictionary:
 	var query := PhysicsRayQueryParameters3D.create(from, to, Layers.WORLD)
-	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+	return get_world_3d().direct_space_state.intersect_ray(query)
 
 
 func call_for_help(by: Enemy, about: Vector3) -> void:
@@ -208,9 +243,12 @@ func ray_hit(from: Vector3, direction: Vector3, reach: float, thickness := 0.0) 
 
 # --- Places ----------------------------------------------------------------------------------------
 
-func free_spot(around: Vector3, least: float, most: float) -> Vector3:
+## `rng` for places that must be the same on every device.
+func free_spot(around: Vector3, least: float, most: float, rng: RandomNumberGenerator = null) -> Vector3:
 	for attempt in 14:
-		var at := around + Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU) * randf_range(least, most)
+		var turn := rng.randf() if rng else randf()
+		var share := rng.randf() if rng else randf()
+		var at := around + Vector3.FORWARD.rotated(Vector3.UP, turn * TAU) * lerpf(least, most, share)
 		if maxf(absf(at.x), absf(at.z)) < Enemy.EDGE - 2.0 and world.is_free(at, 0.5, 0.78):
 			return world.ground(at)
 	return world.ground(around)
@@ -241,9 +279,8 @@ func keep_apart(of: Enemy, at: Vector3) -> Vector3:
 
 ## One enemy shot. Trees, rocks and sandbags stop it.
 func fire(by: Enemy, from: Vector3, goal: Vector3, spread: float, kind: Dictionary, gun: Dictionary) -> void:
-	world.play("gunshot", from, 0.0 + float(gun.get("volume", 0.0)), 22.0, gun.get("pitch", 1.0))
 	var line := (goal - from).normalized()
-	world.puff(from + line * 0.5, Color(2.6, 1.7, 0.7, 0.9), 3, 1.2, 0.16)
+	var end := from + line * 110.0
 	var side := line.cross(Vector3.UP).normalized()
 	var up := side.cross(line)
 	var hurt: Dictionary[Survivor, float] = {}
@@ -263,12 +300,30 @@ func fire(by: Enemy, from: Vector3, goal: Vector3, spread: float, kind: Dictiona
 			if float(hit["distance"]) < reach:
 				hurt[survivor] = hurt.get(survivor, 0.0) + float(kind["damage"]) * (1.7 if hit["head"] else 1.0)
 				reach = hit["distance"]
-			else:                                   # hear it pass close by
-				var to := BodyShape.chest(body.global_position, body.facing(), body.stance) - from
-				var along := to.dot(path)
-				if along > 0.0 and along < reach and i == 0 and (to - path * along).length() < 1.6:
-					world.play("bullet_near", body.global_position + Vector3.UP * 1.4, -4.0)
-		if not wall.is_empty() and i == 0 and reach > from.distance_to(wall["position"]) - 0.01:
-			world.puff(wall["position"], Color(0.5, 0.45, 0.38, 0.8), 5, 2.0, 0.11)
+				wall = {}
+		if GlowWall.from_ray(wall):
+			GlowWall.from_ray(wall).take(kind["damage"], wall["position"])
+		if i == 0:
+			end = from + path * reach
+	show_shot(gun, from, end)
+	Net.sync.enemy_shot(by.kind, from, end)
 	for survivor: Survivor in hurt:
 		survivor.take_hit(hurt[survivor], "a %s" % by.title().to_lower(), by.global_position)
+
+
+## Sound, flash and dust of a shot, on every device.
+func show_shot(gun: Dictionary, from: Vector3, to: Vector3) -> void:
+	world.play("gunshot", from, float(gun.get("volume", 0.0)), 22.0, gun.get("pitch", 1.0))
+	var line := (to - from).normalized()
+	var reach := from.distance_to(to)
+	world.puff(from + line * 0.5, Color(2.6, 1.7, 0.7, 0.9), 3, 1.2, 0.16)
+	if reach < 109.0:
+		world.puff(to, Color(0.5, 0.45, 0.38, 0.8), 5, 2.0, 0.11)
+	for survivor: Survivor in world.wildlife.survivors():
+		if survivor.body.is_remote or survivor.vitals.is_down:
+			continue
+		var body := survivor.body                  # hear it pass close by
+		var off := BodyShape.chest(body.global_position, body.facing(), body.stance) - from
+		var along := off.dot(line)
+		if along > 0.0 and along < reach + 0.5 and (off - line * along).length() < 1.6:
+			world.play("bullet_near", body.global_position + Vector3.UP * 1.4, -4.0)

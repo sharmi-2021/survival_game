@@ -9,9 +9,9 @@ signal belt_pressed(slot: int)
 signal belt_step(step: int)
 signal stance_pressed(stance: int)     ## 1 = sit, 2 = lie
 signal light_pressed
-signal quick_pressed(what: String)     ## "reload", "hunger", "thirst", "health" or "cook"
+signal quick_pressed(what: String)     ## "reload", "hunger", "thirst", "health", "cook" or "wall"
 
-const QUICK := {&"reload": "reload", &"quick_eat": "hunger", &"quick_drink": "thirst", &"quick_heal": "health", &"quick_cook": "cook"}
+const QUICK := {&"reload": "reload", &"quick_eat": "hunger", &"quick_drink": "thirst", &"quick_heal": "health", &"quick_cook": "cook", &"quick_wall": "wall"}
 
 var move := Vector2.ZERO       ## x = right, y = back. Length 0..1.
 var run := false

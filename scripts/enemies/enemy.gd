@@ -33,6 +33,8 @@ var home := Vector3.ZERO              ## Patrols walk around here.
 var roam := 9.0
 var is_hunter := false                ## Night raiders and gate waves always come for the player.
 var key_holder := false
+var nid := 0                          ## The same on every device.
+var is_puppet := false                ## Shows what the host says, thinks nothing.
 
 # read by PlayerVisual
 var velocity := Vector3.ZERO
@@ -47,6 +49,7 @@ var _aim := 0.0
 var _pitch := 0.0
 var _target: Survivor
 var _sees := false
+var _at_wall := false                  ## The player hides behind a glow wall: shoot it to pieces.
 var _alert := 0.0                     ## 0..1, grows while the player is in view.
 var _last_seen := Vector3.ZERO
 var _unseen := 0.0
@@ -56,6 +59,7 @@ var _burst := 0
 var _shot_wait := 1.0
 var _steady := 0.0                    ## Seconds the target has been in the sights.
 var _dodge := 0.0
+var _told := Vector3.ZERO              ## Puppet: heading, speed and pitch from the host.
 var _skip := 0
 var _saved_time := 0.0
 
@@ -89,7 +93,7 @@ func is_down() -> bool:
 	return state == State.DEAD
 
 
-func is_on_floor() -> bool:
+func grounded() -> bool:
 	return true
 
 
@@ -127,12 +131,18 @@ func ray_distance(from: Vector3, direction: Vector3, thickness := 0.0) -> Dictio
 	return BodyShape.hit(from, direction, global_position, facing(), stance, thickness)
 
 
+func after_armor(amount: float, head: bool) -> float:
+	return amount * (0.7 if _info.get("vest" if not head else "helmet", false) else 1.0)
+
+
 func take_damage(amount: float, from: Vector3, head := false) -> void:
 	if state == State.DEAD:
 		return
-	if _info.get("vest" if not head else "helmet", false):
-		amount *= 0.7
-	health -= amount
+	if is_puppet:
+		force.world.play("groan", global_position + Vector3.UP, -4.0)
+		Net.sync.hurt(true, nid, amount, head, from)
+		return
+	health -= after_armor(amount, head)
 	force.world.play("groan", global_position + Vector3.UP, -4.0)
 	if health <= 0.0:
 		_die()
@@ -159,6 +169,10 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector3.ZERO
 		visual.step(delta)
 		return
+	if is_puppet:
+		_follow_goal(delta)
+		visual.step(delta)
+		return
 	_think -= delta
 	if _think <= 0.0:
 		_think += THINK_EVERY
@@ -166,15 +180,53 @@ func _physics_process(delta: float) -> void:
 		_decide()
 	_move(delta)
 	_shoot(delta)
-	var want_aim := 1.0 if state == State.FIGHT and _sees and velocity.length() < 3.0 else 0.0
+	var want_aim := 1.0 if state == State.FIGHT and (_sees or _at_wall) and velocity.length() < 3.0 else 0.0
 	_aim = move_toward(_aim, want_aim, delta / 0.3)
 	visual.set_aim("rifle", _aim, _pitch, 0.0)
 	visual.step(delta)
 
 
+## Client: news from the host.
+func follow(at: Vector3, heading: float, speed: float, flags: int, share: float, pitch: float) -> void:
+	var next := (flags & 3) as State
+	stance = ((flags >> 2) & 3) as PlayerController.Stance
+	key_holder = bool(flags & 16)
+	_sees = bool(flags & 32)
+	health = share * float(_info["health"])
+	home = at
+	_goal = at
+	_told = Vector3(heading, speed, pitch)
+	if next == state:
+		return
+	if next == State.DEAD:
+		global_position = at
+		force.world.play("groan", at + Vector3.UP, -2.0)
+		visual.set_aim("rifle", 0.0, 0.0, 0.0)
+		visual.set_held("")
+	elif next == State.FIGHT:
+		force.world.play("shout_%d" % randi_range(1, 2), at + Vector3.UP * 1.5, 2.0, 12.0, randf_range(0.85, 1.1))
+	state = next
+
+
+func _follow_goal(delta: float) -> void:
+	if _goal == Vector3.INF:
+		return
+	var way := _goal - global_position
+	way.y = 0.0
+	velocity = velocity.lerp((way * 5.0).limit_length(7.0) if way.length() > 0.12 else Vector3.ZERO, 1.0 - exp(-8.0 * delta))
+	var at := global_position.lerp(_goal, 1.0 - exp(-7.0 * delta)) if way.length() < 8.0 else _goal
+	at.y = force.world.terrain.height_at(at.x, at.z)
+	global_position = at
+	_heading = lerp_angle(_heading, _told.x, 1.0 - exp(-9.0 * delta))
+	visual.rotation.y = _heading
+	_aim = move_toward(_aim, 1.0 if state == State.FIGHT and _sees and _told.y < 3.0 else 0.0, delta / 0.3)
+	visual.set_aim("rifle", _aim, _told.z, 0.0)
+
+
 func _look() -> void:
 	_target = force.nearest_survivor(global_position)
 	_sees = false
+	_at_wall = false
 	if _target == null:
 		_alert = 0.0
 		return
@@ -192,7 +244,9 @@ func _look() -> void:
 	if ahead < 0.25 and state != State.FIGHT:
 		reach *= 0.22                      # only what happens right behind them
 	if distance < maxf(reach, float(_info["far"]) * (1.2 if state == State.FIGHT else 0.0)):
-		_sees = force.clear_line(eye, chest)
+		var wall := force.first_wall(eye, chest)
+		_sees = wall.is_empty()
+		_at_wall = state == State.FIGHT and GlowWall.from_ray(wall) != null
 	if _sees:
 		_last_seen = body.global_position
 		_unseen = 0.0
@@ -299,6 +353,8 @@ func _open(yaw: float, ahead: float) -> bool:
 	if maxf(absf(at.x), absf(at.z)) > EDGE:
 		return false
 	var terrain := force.world.terrain
+	if force.world.is_walled(at, 0.45):
+		return false
 	return terrain.shore_distance(at.x, at.z) > -2.0 and terrain.normal_at(at.x, at.z).y > 0.72
 
 
@@ -329,7 +385,7 @@ func _move(delta: float) -> void:
 		var trunk := world.vegetation.tree_positions[tree]
 		var out := Vector3(at.x - trunk.x, 0.0, at.z - trunk.z).normalized()
 		at = Vector3(trunk.x, 0.0, trunk.z) + (out + out.cross(Vector3.UP) * 0.06).normalized() * 0.62
-	at = force.keep_apart(self, at)
+	at = world.keep_out(force.keep_apart(self, at), 0.4)
 	at.y = world.terrain.height_at(at.x, at.z)
 	global_position = at
 	# look at the target in a fight, otherwise where the feet go
@@ -347,7 +403,7 @@ func _move(delta: float) -> void:
 
 func _shoot(delta: float) -> void:
 	_shot_wait -= delta
-	if state != State.FIGHT or not _sees or _target == null or _aim < 0.95:
+	if state != State.FIGHT or not (_sees or _at_wall) or _target == null or _aim < 0.95:
 		return
 	_steady += delta
 	if _shot_wait > 0.0:

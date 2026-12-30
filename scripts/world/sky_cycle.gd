@@ -87,6 +87,16 @@ func skip_to(new_hour: float) -> void:
 	_step_sky()
 
 
+## Client: the host's time and weather.
+func follow(hour_: float, weather_: Weather) -> void:
+	var off := absf(wrapf(hour_ - hour, -12.0, 12.0))
+	if off > 1.0:
+		skip_to(hour_)
+	elif off > 0.04:
+		hour = hour_
+	set_weather(weather_, 60.0)
+
+
 func set_weather(kind: Weather, seconds := -1.0) -> void:
 	_weather_left = seconds if seconds > 0.0 else randf_range(60.0, 120.0)
 	if kind == weather:
@@ -196,8 +206,10 @@ func _update_lamps() -> void:
 	if world and player and darkness() + gloom > 0.05:
 		var here := player.global_position
 		var flicker := 1.0 + 0.05 * sin(Time.get_ticks_msec() * 0.013) + 0.04 * sin(Time.get_ticks_msec() * 0.031)
-		if player.survivor.held == "torch" and not player.is_down():
-			lamps.append(_lamp(here + player.facing() * 0.45 + Vector3.UP * (player.eye_height() + 0.1), 11.0 * flicker))
+		for survivor: Survivor in world.wildlife.survivors():
+			var body := survivor.body
+			if survivor.held == "torch" and not body.is_down():
+				lamps.append(_lamp(body.global_position + body.facing() * 0.45 + Vector3.UP * (body.eye_height() + 0.1), 11.0 * flicker))
 		var near: Array[Array] = []
 		for place in world.lamp_places():
 			var distance := place.distance_to(here)

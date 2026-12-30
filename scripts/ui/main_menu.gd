@@ -4,9 +4,10 @@ extends Control
 
 const BACKDROP := "res://assets/textures/menu_backdrop.webp"
 const LATER := [
-	["Create room", 2], ["Join room", 2], ["Friends", 5],
-	["Inventory", 3], ["Shop", 5], ["Profile", 5],
+	["Friends list", 5], ["Shop", 5], ["Profile", 5],
 ]
+
+static var _came_by_link := false
 
 var _menu: VBoxContainer
 var _backdrop: TextureRect
@@ -27,6 +28,29 @@ func _ready() -> void:
 	add_child(_music)
 	_music.play()
 	_play.grab_focus.call_deferred()
+	if Net.last_problem != "" or Net.is_active():
+		_show_rooms.call_deferred()
+	elif not _came_by_link:
+		_came_by_link = true
+		var room := Net.url_value("room")          # a friend's link
+		if room.length() == 5 and room.is_valid_int():
+			(func() -> void: _show_rooms().join(room)).call_deferred()
+
+
+func _show_rooms() -> RoomPanel:
+	_menu.hide()
+	var panel := RoomPanel.new()
+	panel._status = Net.last_problem
+	Net.last_problem = ""
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.add_child(panel)
+	add_child(center)
+	panel.closed.connect(func() -> void:
+		center.queue_free()
+		_menu.show()
+		_play.grab_focus())
+	return panel
 
 
 func _process(delta: float) -> void:
@@ -83,6 +107,8 @@ func _build_menu() -> void:
 		_menu.add_child(button)
 		if newest:
 			_play = button
+	if OS.is_debug_build() or Net.url_value("friends") != "":        # still being tested
+		_menu.add_child(UiKit.button("Play with friends", func() -> void: _show_rooms()))
 	_menu.add_child(UiKit.button("Settings", _on_settings))
 	if not OS.has_feature("web") and not OS.has_feature("mobile"):
 		_menu.add_child(UiKit.button("Quit", get_tree().quit))
@@ -104,7 +130,7 @@ func _build_menu() -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(button)
 
-	var version := UiKit.label("Night update  ·  v%s" % ProjectSettings.get_setting("application/config/version"), 15, UiKit.MUTED)
+	var version := UiKit.label("Glow wall update  ·  v%s" % ProjectSettings.get_setting("application/config/version"), 15, UiKit.MUTED)
 	version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	version.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	version.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -116,6 +142,7 @@ func _build_menu() -> void:
 
 
 func _on_play(index: int) -> void:
+	Net.stop()
 	Campaign.start(index)
 	var fade := create_tween()
 	fade.tween_property(_music, "volume_db", -40.0, 0.4)

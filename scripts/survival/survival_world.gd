@@ -39,6 +39,7 @@ const LOOT: Array[Array] = [
 	[3, {"canned_food": 2, "energy_drink": 1}],
 	[3, {"medium_ammo": 60, "shell": 10}],
 	[2, {"light_ammo": 60, "cartridge": 10}],
+	[4, {"glow_wall": 2, "bandage": 1}],
 ]
 const LOOT_SPOTS := 46
 ## Always close to the start: [items, distance]
@@ -49,6 +50,7 @@ const FIRST_LOOT: Array[Array] = [
 	[{"vest": 1, "medkit": 1}, 24.0],
 	[{"svd": 1, "cartridge": 20}, 32.0],
 	[{"mp40": 1, "light_ammo": 64}, 38.0],
+	[{"glow_wall": 3, "matches": 6}, 14.0],
 ]
 const FIRST_DROP := 75.0              ## Seconds until the first supply drop.
 const DROP_EVERY := 210.0
@@ -60,6 +62,7 @@ var terrain: ForestTerrain
 var vegetation: Vegetation
 var wildlife: Wildlife
 var campfires: Array[Campfire] = []
+var walls: Array[GlowWall] = []
 var chests: Array[SupplyChest] = []
 var enemies: EnemyForce
 var cycle: SkyCycle                   ## Time of day and weather. Null in small tests.
@@ -76,6 +79,15 @@ var _drop_wait := FIRST_DROP
 var _drops := 0
 var _falling: Array[SupplyDrop] = []
 var _harvest: Dictionary[String, int] = {}  ## Hits per tree or rock.
+# for playing together: what has the same id on every device
+var _things: Dictionary[String, Interactable] = {}
+var _boxes: Dictionary[String, SupplyChest] = {}
+var _fires: Dictionary[String, Campfire] = {}
+var _walls: Dictionary[String, GlowWall] = {}
+var _waiting: Dictionary[String, Dictionary] = {}    ## Contents of chests that have not landed yet.
+var _seeding := true                  ## While the stage is laid out, ids count up.
+var _seeded := 0
+var _nid := 0
 
 
 func setup(terrain_: ForestTerrain, vegetation_: Vegetation, world_seed: int) -> void:
@@ -112,13 +124,52 @@ func populate(start: Vector3, camp: Vector3, outposts_: Array[Vector3], gate_at:
 					break
 	_place_chests(camp)
 	await _place_loot(start, camp)
-	await wildlife.populate(start)
+	if not Net.is_client():
+		await wildlife.populate(start)
 	gate = Gate.new()
 	gate.world = self
 	gate.position = ground(gate_at)
 	gate.rotation.y = PI                    # looks south, towards the players
 	add_child(gate)
 	await enemies.populate(start, outposts)
+	_seeding = false
+
+
+## A new id for something that everybody has to know.
+func new_id() -> String:
+	if _seeding:
+		_seeded += 1
+		return "s%d" % _seeded
+	return Net.sync.new_id()
+
+
+func new_nid() -> int:
+	_nid = _nid % 65000 + 1
+	return _nid
+
+
+# --- What other players did (called by WorldSync) ----------------------------------------
+
+func set_left(id: String, left: int) -> void:
+	if _things.has(id):
+		_things[id].set_left.call(left)
+
+
+func place_drop(id: String, item: String, amount: int, at: Vector3, loot: bool) -> void:
+	if not _things.has(id):
+		_place_resource(item, ground(at) + Vector3.UP * 0.02, clampi(amount, 1, 999), false, loot, id)
+
+
+func set_chest(id: String, content: Dictionary) -> void:
+	if _boxes.has(id):
+		_boxes[id].show_content(content)
+	else:
+		_waiting[id] = content
+
+
+func set_fuel(id: String, fuel: float) -> void:
+	if _fires.has(id):
+		_fires[id].set_fuel(fuel)
 
 
 # --- Night and weather -----------------------------------------------------------------
@@ -175,6 +226,9 @@ func sleep() -> void:
 
 ## Shows a line on every player's screen.
 func tell(text: String, item: String) -> void:
+	if Net.is_active():
+		Net.sync.tell_all(text, item)
+		return
 	for survivor: Survivor in wildlife.survivors():
 		survivor.notice.emit(text, item)
 
@@ -187,6 +241,9 @@ func ray_hit(from: Vector3, direction: Vector3, reach: float, thickness := 0.0) 
 
 
 func loud_noise(at: Vector3, reach: float) -> void:
+	if Net.is_client():
+		Net.sync.noise(at, reach)
+		return
 	wildlife.loud_noise(at, reach)
 	enemies.loud_noise(at, reach * 0.85)
 
@@ -230,12 +287,15 @@ func register(thing: Interactable) -> Interactable:
 	_cells[key].append(thing)
 	if thing.loot:
 		_loot.append(thing)
+	if thing.id != "":
+		_things[thing.id] = thing
 	return thing
 
 
 func unregister(thing: Interactable) -> void:
 	thing.active = false
 	_loot.erase(thing)
+	_things.erase(thing.id)
 	var key := _cell(thing.position)
 	if _cells.has(key):
 		_cells[key].erase(thing)
@@ -247,8 +307,10 @@ func _exit_tree() -> void:
 		for thing: Interactable in cell:
 			thing.prompt = Callable()
 			thing.use = Callable()
+			thing.set_left = Callable()
 	_cells.clear()
 	_loot.clear()
+	_things.clear()
 	_regrow.clear()
 
 
@@ -326,7 +388,7 @@ func _place_loot(start: Vector3, camp: Vector3) -> void:
 
 # --- Resources ------------------------------------------------------------------
 
-func _place_resource(kind: String, at: Vector3, amount: int, regrows: bool, loot := false) -> void:
+func _place_resource(kind: String, at: Vector3, amount: int, regrows: bool, loot := false, id := "") -> void:
 	var node := MeshInstance3D.new()
 	node.position = at
 	node.rotation.y = _rng.randf() * TAU
@@ -347,6 +409,8 @@ func _place_resource(kind: String, at: Vector3, amount: int, regrows: bool, loot
 		elif ItemDb.ITEMS[kind]["kind"] == "weapon":      # lies on its side
 			node.basis *= Basis(Vector3.FORWARD, PI * 0.5)
 			node.position.y += 0.05
+		elif kind in ["tent", "glow_wall"]:              # packed up small
+			node.scale *= 0.26
 		elif kind == "helmet":
 			node.position.y += 0.06
 		elif kind == "vest":
@@ -359,9 +423,10 @@ func _place_resource(kind: String, at: Vector3, amount: int, regrows: bool, loot
 	var picks := kind in ["berries", "herb"]
 	var label := "%s %s" % ["Pick" if picks else "Take", ItemDb.title(kind).to_lower()]
 	var thing := Interactable.new(at, func(_s: Survivor) -> String: return label, Callable(), 0.45 if picks else 0.25, 2.1 if kind == "berries" else 1.9)
-	thing.use = func(s: Survivor) -> void:
-		state["left"] -= s.collect(kind, state["left"])
-		if state["left"] > 0:
+	thing.id = id if id != "" else new_id()
+	thing.set_left = func(left: int) -> void:
+		state["left"] = left
+		if left > 0 or not thing.active:
 			return
 		if not regrows:
 			unregister(thing)
@@ -370,9 +435,16 @@ func _place_resource(kind: String, at: Vector3, amount: int, regrows: bool, loot
 		thing.active = false
 		fruit.hide()
 		later(REGROW_SECONDS, func() -> void:
-			state["left"] = amount if loot else _rng.randi_range(SPAWNS[kind][2], SPAWNS[kind][3])
+			state["left"] = amount
+			Net.sync.grown(thing.id)
 			thing.active = true
 			fruit.show())
+	thing.use = func(s: Survivor) -> void:
+		var took := s.collect(kind, state["left"])
+		if took > 0:
+			var left: int = int(state["left"]) - took
+			Net.sync.event("left", [thing.id, left])
+			thing.set_left.call(left)
 	thing.item = kind
 	thing.state = state
 	thing.loot = loot
@@ -382,7 +454,9 @@ func _place_resource(kind: String, at: Vector3, amount: int, regrows: bool, loot
 ## Puts an item on the ground, for example when the player drops it.
 ## `loot` things are marked on the screen and the maps.
 func drop(id: String, amount: int, at: Vector3, loot := false) -> void:
-	_place_resource(id, ground(at) + Vector3.UP * 0.02, amount, false, loot)
+	var made := new_id()
+	Net.sync.event("drop", [made, id, amount, at, loot])
+	_place_resource(id, ground(at) + Vector3.UP * 0.02, amount, false, loot, made)
 
 
 func later(seconds: float, action: Callable) -> void:
@@ -392,7 +466,7 @@ func later(seconds: float, action: Callable) -> void:
 func _physics_process(delta: float) -> void:
 	_clock += delta
 	_drop_wait -= delta
-	if _drop_wait <= 0.0 and _drops + _falling.size() < MAX_DROPS:
+	if not Net.is_client() and _drop_wait <= 0.0 and _drops + _falling.size() < MAX_DROPS:
 		_drop_wait = DROP_EVERY
 		start_drop()
 	for i in range(_regrow.size() - 1, -1, -1):
@@ -407,17 +481,24 @@ func _physics_process(delta: float) -> void:
 ## A place on dry, open ground, not too close and not too far from the players.
 func start_drop() -> SupplyDrop:
 	var around := Vector3.ZERO
-	for survivor: Survivor in wildlife.survivors():
-		if survivor.world == self:
-			around = survivor.body.global_position
+	var players: Array = wildlife.survivors().filter(func(s: Survivor) -> bool: return s.world == self)
+	if not players.is_empty():
+		around = (players.pick_random() as Survivor).body.global_position
 	var at := around
 	for attempt in 40:
 		var angle := randf() * TAU
 		at = around + Vector3(cos(angle), 0.0, sin(angle)) * randf_range(35.0, 80.0)
 		if maxf(absf(at.x), absf(at.z)) < 112.0 and why_not_here(at) == "" and vegetation.nearest_tree(at, 2.6) < 0:
 			break
+	var index := _drops + _falling.size()
+	Net.sync.event("supply", ["supply%d" % index, at, index])
+	return make_drop(at, index)
+
+
+func make_drop(at: Vector3, index: int) -> SupplyDrop:
 	var drop := SupplyDrop.new()
 	drop.world = self
+	drop.index = index
 	drop.landing = ground(at)
 	add_child(drop)
 	_falling.append(drop)
@@ -429,7 +510,7 @@ func start_drop() -> SupplyDrop:
 func land_drop(drop: SupplyDrop) -> void:
 	_falling.erase(drop)
 	drop.queue_free()
-	_chest(drop.landing, "Supply drop", "storage_box", SupplyDrop.CONTENTS[_drops % SupplyDrop.CONTENTS.size()])
+	_chest(drop.landing, "Supply drop", "storage_box", SupplyDrop.CONTENTS[drop.index % SupplyDrop.CONTENTS.size()], "supply%d" % drop.index)
 	chests.back().is_drop = true
 	_drops += 1
 	play("place", drop.landing, 4.0, 14.0, 0.7)
@@ -479,26 +560,60 @@ func why_not_here(at: Vector3) -> String:
 	return ""
 
 
-func build(kind: String, at: Vector3, turn: float) -> Node3D:
+func build(kind: String, at: Vector3, turn: float, id := "") -> Node3D:
+	if id == "":
+		id = new_id()
+		Net.sync.event("build", [id, kind, at, turn])
 	var node: Node3D
 	match kind:
 		"campfire":
 			node = Campfire.new()
 			campfires.append(node)
+			_fires[id] = node
+			(node as Campfire).id = id
 			node.tree_exited.connect(func() -> void: campfires.erase(node))
 		"shelter":
 			node = BuiltShelter.new()
 		"tent":
 			node = BuiltTent.new()
+		"glow_wall":
+			var wall := GlowWall.new()
+			wall.id = id
+			_walls[id] = wall
+			wall.tree_exited.connect(func() -> void: _walls.erase(id))
+			node = wall
 		"storage_box":
 			node = SupplyChest.new()
 			node.mesh_name = "storage_box"
 			node.title = "Storage box"
+			_add_box(node as SupplyChest, id)
 	node.set("world", self)
 	node.position = ground(at)
 	node.rotation.y = turn
 	add_child(node)
 	return node
+
+
+## Seconds this stage has been running.
+func time() -> float:
+	return _clock
+
+
+func set_wall(id: String, left: float) -> void:
+	if _walls.has(id):
+		_walls[id].show_health(left)
+
+
+## For animals and bandits, who move without physics.
+func keep_out(at: Vector3, radius: float) -> Vector3:
+	for wall in walls:
+		if wall.global_position.distance_squared_to(at) < 9.0:
+			at = wall.keep_out(at, radius)
+	return at
+
+
+func is_walled(at: Vector3, radius: float) -> bool:
+	return not walls.is_empty() and not keep_out(at, radius).is_equal_approx(at)
 
 
 ## Distance to the nearest burning fire, or INF.
@@ -534,17 +649,26 @@ func _dry_spot(near: Vector3) -> Vector3:
 	return near
 
 
-func _chest(at: Vector3, title: String, mesh_name: String, content: Dictionary) -> void:
+func _chest(at: Vector3, title: String, mesh_name: String, content: Dictionary, id := "") -> void:
 	var chest := SupplyChest.new()
 	chest.world = self
 	chest.title = title
 	chest.mesh_name = mesh_name
 	chest.position = ground(at)
 	chest.rotation.y = _rng.randf() * TAU
-	for id: String in content:
-		chest.content.add(id, content[id])
+	for item: String in content:
+		chest.content.add(item, content[item])
+	_add_box(chest, id if id != "" else new_id())
 	add_child(chest)
 	chests.append(chest)
+
+
+func _add_box(chest: SupplyChest, id: String) -> void:
+	chest.id = id
+	_boxes[id] = chest
+	if _waiting.has(id):
+		chest.show_content(_waiting[id])
+		_waiting.erase(id)
 
 
 # --- Small effects ---------------------------------------------------------------

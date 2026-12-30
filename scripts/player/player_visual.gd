@@ -15,6 +15,8 @@ const FADE := 0.14
 
 const HAND_BONES: Array[String] = ["Spine", "Chest", "Neck", "Head", "Shoulder", "UpperArm", "LowerArm", "Hand", "Fingers1", "Fingers2", "Thumb", "Grip"]
 
+signal action_played(clip: String, speed: float)
+
 var stepped := false
 var _tree := AnimationTree.new()
 var _action := AnimationNodeAnimation.new()
@@ -179,6 +181,7 @@ func play_action(clip: String, speed := 1.0) -> void:
 	if _state == "prone":                # those clips only fit an upright body
 		return
 	_action.animation = clip
+	action_played.emit(clip, speed)
 	_tree["parameters/action_speed/scale"] = speed
 	_tree["parameters/action/request"] = AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE
 
@@ -244,7 +247,7 @@ func set_held(id: String) -> void:
 	if item.has("tilt"):
 		node.rotation.x = deg_to_rad(item["tilt"])
 	if item["kind"] == "camp":
-		node.scale = Vector3.ONE * (0.22 if id == "shelter" else 0.13 if id == "tent" else 0.35)
+		node.scale = Vector3.ONE * (0.22 if id == "shelter" else 0.13 if id in ["tent", "glow_wall"] else 0.35)
 		node.position = Vector3(0.0, -0.12, 0.0)
 	if id == "torch":
 		Campfire.make_flames(node, Vector3(0.0, 0.0, -0.44), 0.42)
@@ -309,7 +312,7 @@ func _update(delta: float) -> void:
 		_set_state("crouch")
 	elif _body.stance == PlayerController.Stance.PRONE and _body.air_time < 0.22:
 		_set_state("prone")
-	elif _body.is_on_floor():
+	elif _body.grounded():
 		_set_state("land" if _land_timer > 0.0 and speed < 1.2 else "ground")
 	elif _body.velocity.y > 0.5:
 		_set_state("jump")

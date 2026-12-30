@@ -66,8 +66,20 @@ func spawn(kind: String, at: Vector3, herd := 0) -> Animal:
 	animal.wildlife = self
 	animal.herd = herd
 	animal.position = world.ground(at)
+	animal.nid = world.new_nid()
 	add_child(animal)
 	animals.append(animal)
+	return animal
+
+
+## Client: the animal that the host calls `nid`.
+func puppet(nid: int, kind: String, at: Vector3) -> Animal:
+	for animal in animals:
+		if animal.nid == nid:
+			return animal
+	var animal := spawn(kind, at)
+	animal.nid = nid
+	animal.is_puppet = true
 	return animal
 
 
@@ -154,26 +166,39 @@ func on_killed(animal: Animal) -> void:
 	thing.use = func(s: Survivor) -> void:
 		if not s.has_blade():
 			return
-		state["left"] -= s.collect("raw_meat", state["left"])
-		if state["left"] <= 0:
+		var left: int = int(state["left"]) - s.collect("raw_meat", state["left"])
+		Net.sync.event("left", [thing.id, left])
+		thing.set_left.call(left)
+	thing.id = "a%d" % animal.nid
+	thing.set_left = func(left: int) -> void:
+		state["left"] = left
+		if left <= 0:
 			world.unregister(thing)
-			_remove(animal)
+			if animal.is_puppet:
+				animal.hide()              # the host takes it away
+			else:
+				remove(animal)
 	thing.item = "raw_meat"
 	thing.state = state
 	thing.loot = true
 	world.register(thing)
+	animal.carcass = thing
+	if animal.is_puppet:
+		return
 	var kind := animal.kind
 	var carcass: WeakRef = weakref(animal)          # the meat may be gone by then
 	world.later(RESPAWN_SECONDS, func() -> void:
 		if carcass.get_ref():
-			world.unregister(thing)
-			_remove(carcass.get_ref())
+			remove(carcass.get_ref())
 		for group in GROUPS:
 			if group[0] == kind:
 				_spawn_group(group[0], 1, group[4]))
 
 
-func _remove(animal: Animal) -> void:
+func remove(animal: Animal) -> void:
+	if animal.carcass:
+		world.unregister(animal.carcass)
+		animal.carcass = null
 	animals.erase(animal)
 	animal.queue_free()
 

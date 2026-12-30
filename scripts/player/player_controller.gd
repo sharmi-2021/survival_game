@@ -31,6 +31,9 @@ var terrain: ForestTerrain
 var water_depth := 0.0
 var air_time := 0.0
 var stance: Stance = Stance.STAND
+var is_remote := false                ## A friend's body, moved by WorldSync.
+var remote_floor := true
+var remote_runs := false
 
 var _coyote := 0.0
 var _buffer := 0.0
@@ -54,6 +57,11 @@ func _ready() -> void:
 	floor_max_angle = deg_to_rad(47.0)
 	floor_snap_length = 0.35
 	camera_rig.follow(self)
+	if is_remote:
+		collision_layer = 0
+		set_physics_process(false)
+		for part: Node in [input, camera_rig, vitals, survivor, combat, interactor]:
+			part.process_mode = Node.PROCESS_MODE_DISABLED
 	_shape = ($Collision.shape as CapsuleShape3D).duplicate()
 	$Collision.shape = _shape
 	input.stance_pressed.connect(func(wanted: int) -> void: set_stance(Stance.STAND if stance == wanted else wanted as Stance))
@@ -112,7 +120,13 @@ func face_camera() -> void:
 	_face_time = 0.35
 
 
+func grounded() -> bool:
+	return remote_floor if is_remote else is_on_floor()
+
+
 func is_running() -> bool:
+	if is_remote:
+		return remote_runs
 	return input.run and horizontal_speed() > WALK_SPEED * 1.25 and is_on_floor()
 
 

@@ -912,6 +912,24 @@ i.box((0, .02, .020), (.012, .026, .008), (.5, .10, .03), .002)
 for k in range(6):
     i.rod((0, -.08 + k * .018, 0), (0, -.072 + k * .018, 0), .0206, .0206, IRON, 14)
 i.done(40)
+i = Item("glow_wall")                                            # quick cover, three panels, 2.9 m wide
+def glow(co):
+    e = max(0, 1 - abs((co.z * 1.55 + .18) % 1 - .5) * 7)          # bright bands across dark crystal
+    low = min(1, max(0, co.z / 1.9))
+    dark = (.012 + .02 * low, .10 + .13 * low, .15 + .14 * low)
+    return tuple(a + (b - a) * e for a, b in zip(dark, (.16, .80, .74)))
+for px, py, turn in ((-.97, -.17, .34), (0, 0, 0), (.97, -.17, -.34)):
+    m = Matrix.Rotation(turn, 3, "Z")
+    at = lambda x, y, z: m @ V((x, y, z)) + V((px, py, 0))
+    for k in range(4):                                             # tall crystal plates, each its own height
+        x, h = -.395 + k * .263, 1.80 + .15 * math.sin(k * 2.7 + px * 5)
+        zs = [-.5, 0] + [n * .1 for n in range(1, int((h - .2) / .1) + 1)]
+        i.path([at(x, 0, z) for z in zs], .175, None, 6, .10, glow)
+        i.rod(at(x, 0, zs[-1]), at(x, .03, h), .172, .05, None, 6, .10, lambda co: (.10, .52, .50))
+    for y in (-.19, .19):                                          # metal foot
+        i.rod(at(-.56, y, .08), at(.56, y, .08), .075, .075, IRON, 6)
+i.done(40)
+
 
 bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", export_yup=True, export_animations=False, export_vertex_color="ACTIVE")
 
@@ -920,7 +938,7 @@ if ICONS:
     ONLY = sys.argv[3].split(",") if len(sys.argv) > 3 else []           # draw just these
     GUNS = ("pistol", "revolver", "smg", "shotgun", "assault_rifle", "machine_gun", "sniper", "ak47", "m4", "mp40", "svd", "double_barrel")
     NO_ICON = ("berry_sprig", "big_pack_worn", "parachute", "bow_drawn", "float", "track_hoof", "track_paw", "sandbags", "gate_frame", "gate_door")
-    UPRIGHT = ("shelter", "herb", "flask_empty", "flask_river", "flask_clean", "campfire", "storage_box", "cartridge", "fruit_salad", "apple", "bow", "light_ammo", "medium_ammo", "shell", "medkit", "canned_food", "energy_drink", "big_pack", "matches", "tent")
+    UPRIGHT = ("shelter", "herb", "flask_empty", "flask_river", "flask_clean", "campfire", "storage_box", "cartridge", "fruit_salad", "apple", "bow", "light_ammo", "medium_ammo", "shell", "medkit", "canned_food", "energy_drink", "big_pack", "matches", "tent", "glow_wall")
     scene.render.engine = "CYCLES"
     scene.cycles.samples = 24
     scene.cycles.use_denoising = False

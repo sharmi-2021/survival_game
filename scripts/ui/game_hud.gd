@@ -84,6 +84,7 @@ func _on_stage_built() -> void:
 	survivor.rested.connect(_fade_through_black)
 	stage.player.vitals.collapsed.connect(_on_collapsed)
 	stage.world.gate.passed.connect(_on_stage_done)
+	survivor.helped_up.connect(_on_helped_up)
 	_root.show()
 	if not GameSettings.use_touch_controls():
 		if not OS.has_feature("web"):
@@ -272,11 +273,18 @@ func _on_collapsed(cause: String) -> void:
 	var why := "The cause was %s. " % cause
 	why += "You have %d %s left." % [lives, "life" if lives == 1 else "lives"] if lives > 0 else "All your lives are gone."
 	box.add_child(UiKit.label(why, 20, UiKit.MUTED))
+	if Net.players.size() > 1:
+		var help := UiKit.label("Or wait here: a friend can help you up, and you keep this life.", 20)
+		help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(help)
 	if lives > 0:
 		box.add_child(UiKit.button("Wake up at your tent" if is_instance_valid(stage.world.home) else "Wake up at the camp", wake_up, true))
 	else:
-		box.add_child(UiKit.button("Start again", func() -> void: SceneLoader.go_to(SceneLoader.FOREST_STAGE), true))
-		box.add_child(UiKit.button("Main menu", func() -> void: SceneLoader.go_to(SceneLoader.MAIN_MENU)))
+		if Net.is_active():                # the others play on
+			box.add_child(UiKit.button("Come back with an empty bag", _start_over, true))
+		else:
+			box.add_child(UiKit.button("Start again", func() -> void: SceneLoader.go_to(SceneLoader.FOREST_STAGE), true))
+		box.add_child(UiKit.button("Main menu", _leave))
 	_down.modulate.a = 0.0
 	_down.create_tween().tween_property(_down, "modulate:a", 1.0, 0.8).set_delay(1.0)
 
@@ -292,6 +300,11 @@ func _on_stage_done() -> void:
 	stage.is_built = false                 # stops the clock
 	stage.world.enemies.give_truce(INF)
 	Campaign.complete(stage.player.survivor)
+	if Net.is_host():
+		Net.sync.stage_done()
+	if _down:
+		_down.queue_free()
+		_down = null
 	stage.world.play("level", stage.player.global_position, 0.0)
 	_overlay.hide()
 	_done = Control.new()
@@ -316,19 +329,61 @@ func _on_stage_done() -> void:
 		var next: Dictionary = Campaign.STAGES[Campaign.stage + 1]
 		box.add_child(UiKit.label("Next: %s. %s. You keep your bag and your weapons." % [next["name"], next["about"]], 20))
 		first = UiKit.button("Go on to %s" % next["name"], func() -> void:
-			Campaign.start(Campaign.stage + 1)
-			SceneLoader.go_to(SceneLoader.FOREST_STAGE), true)
+			_play_stage(Campaign.stage + 1), true)
 	else:
 		box.add_child(UiKit.label("This was the last stage so far. More stages are being built.", 20))
-		first = UiKit.button("Play this stage again", func() -> void: SceneLoader.go_to(SceneLoader.FOREST_STAGE), true)
+		first = UiKit.button("Play this stage again", func() -> void: _play_stage(Campaign.stage), true)
+	if Net.is_client():
+		first.disabled = true
+		first.text = "The host takes everybody along"
 	for label: Control in box.get_children():
 		if label is Label:
 			(label as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(first)
-	box.add_child(UiKit.button("Main menu", func() -> void: SceneLoader.go_to(SceneLoader.MAIN_MENU)))
+	box.add_child(UiKit.button("Main menu", _leave))
 	first.grab_focus.call_deferred()
 	_done.modulate.a = 0.0
 	_done.create_tween().tween_property(_done, "modulate:a", 1.0, 0.8)
+
+
+func _play_stage(index: int) -> void:
+	if Net.is_host():
+		Net.start_stage(index)
+	else:
+		Campaign.start(index)
+		SceneLoader.go_to(SceneLoader.FOREST_STAGE)
+
+
+func _leave() -> void:
+	Net.stop()
+	SceneLoader.go_to(SceneLoader.MAIN_MENU)
+
+
+## A friend helped: up again on the spot, and the life is not lost.
+func _on_helped_up(by: String) -> void:
+	var survivor := stage.player.survivor
+	if not survivor.vitals.is_down:
+		return
+	survivor.vitals.add_life()
+	survivor.stand_up()
+	survivor.hidden_left = 4.0
+	survivor.notice.emit("%s helped you up" % by, "medkit")
+	if _down:
+		_down.queue_free()
+		_down = null
+	if not GameSettings.use_touch_controls():
+		_capture_mouse()
+
+
+## All lives are gone, but the friends play on.
+func _start_over() -> void:
+	var survivor := stage.player.survivor
+	survivor.inventory.slots.clear()
+	survivor.mags.clear()
+	survivor.inventory.changed.emit()
+	survivor.vitals.lives = Vitals.START_LIVES
+	survivor.take_start_kit()
+	wake_up()
 
 
 func wake_up() -> void:
@@ -336,7 +391,7 @@ func wake_up() -> void:
 		return
 	_down.queue_free()
 	_down = null
-	stage.world.enemies.give_truce(12.0)
+	stage.player.survivor.hidden_left = 12.0
 	stage.respawn()
 	if not GameSettings.use_touch_controls():
 		_capture_mouse()
@@ -354,7 +409,10 @@ func pause() -> void:
 	_was_captured = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_touch.release_all()
-	get_tree().paused = true
+	if Net.is_active():
+		stage.player.input.enabled = false        # the others play on
+	else:
+		get_tree().paused = true
 	_overlay.hide()
 	_pause = Control.new()
 	_pause.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -370,7 +428,13 @@ func pause() -> void:
 	box.custom_minimum_size.x = 340
 	box.add_theme_constant_override("separation", 12)
 	center.add_child(box)
-	box.add_child(UiKit.title("Paused", 48))
+	box.add_child(UiKit.title("Paused" if not Net.is_active() else "Room %s" % Net.code, 48))
+	if Net.is_active():
+		box.add_child(UiKit.label("The game goes on while this is open", 18, UiKit.MUTED))
+	if Net.is_host() and Net.players.size() < Net.MAX_PLAYERS:
+		var share := UiKit.button("Invite a friend", func() -> void: pass)
+		share.pressed.connect(func() -> void: share.text = Net.share_room())
+		box.add_child(share)
 	var first := UiKit.button("Continue", resume, true)
 	box.add_child(first)
 	box.add_child(UiKit.button("Settings", func() -> void:
@@ -383,7 +447,7 @@ func pause() -> void:
 	box.add_child(UiKit.button("Return to the camp", func() -> void:
 		stage.respawn()
 		resume()))
-	box.add_child(UiKit.button("Main menu", func() -> void: SceneLoader.go_to(SceneLoader.MAIN_MENU)))
+	box.add_child(UiKit.button("Main menu", _leave))
 	first.grab_focus.call_deferred()
 
 
@@ -395,5 +459,6 @@ func resume() -> void:
 	_pause = null
 	_overlay.show()
 	get_tree().paused = false
+	stage.player.input.enabled = not stage.player.vitals.is_down
 	if not GameSettings.use_touch_controls():
 		_capture_mouse()

@@ -35,7 +35,10 @@ func _use(survivor: Survivor) -> void:
 	if world.enemies.is_anyone_fighting():
 		return
 	if world.is_night():
-		world.sleep()
+		if Net.is_client():
+			Net.sync.ask("sleep")
+		else:
+			world.sleep()
 	elif Time.get_ticks_msec() < _ready_at:
 		return
 	_ready_at = Time.get_ticks_msec() + int(REST_EVERY * 1000.0)

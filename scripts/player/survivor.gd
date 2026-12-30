@@ -12,6 +12,7 @@ signal open_requested(chest: SupplyChest, cooking: bool)     ## chest may be nul
 signal progress_made(event: String)
 signal hit_taken(from: Vector3)
 signal rested
+signal helped_up(by: String)           ## A friend ended the emergency.
 
 const BELT_SLOTS := 6
 
@@ -26,7 +27,9 @@ var done_events: Dictionary[String, int] = {}
 var mags: Dictionary[String, int] = {}    ## Shots in the magazine of each gun.
 var worn: Dictionary[String, String] = {}  ## Place on the body -> equipment.
 var light_on := false                 ## Flashlight.
+var hidden_left := 0.0                ## Seconds in which enemies leave this survivor alone.
 
+var _next_wall := 0.0
 var _place_next := false              ## Put the campfire down as soon as it is made.
 var _cook_all := false                ## Go on until nothing raw is left.
 
@@ -52,6 +55,7 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if world == null:
 		return
+	hidden_left = maxf(0.0, hidden_left - delta)
 	var at := body.global_position
 	var warm := held == "torch" or world.fire_distance(at) < Campfire.WARM_RANGE
 	vitals.tick(delta, {"running": body.is_running(), "water_depth": body.water_depth, "warm": warm, "air": air_temperature()})
@@ -143,6 +147,8 @@ func collect(id: String, amount: int) -> int:
 			belt_index = maxi(belt.find(id), 0)
 			hold(id)
 		note("got_" + id)
+		if id == "gate_key":                   # keys are shared by everybody
+			Net.sync.event("key", [])
 	if added < amount:
 		notice.emit("Your bag is full" if inventory.slots.size() >= inventory.max_slots else "Too heavy to carry more", "")
 	return added
@@ -156,7 +162,7 @@ func _load_new_gun(id: String) -> void:
 
 ## What everyone starts with.
 func take_start_kit() -> void:
-	for entry: Array in [["pistol", 1], ["light_ammo", 24], ["stone_knife", 1], ["matches", 10], ["wood", 2], ["canned_food", 1], ["energy_drink", 1]]:
+	for entry: Array in [["pistol", 1], ["light_ammo", 24], ["stone_knife", 1], ["matches", 10], ["wood", 2], ["canned_food", 1], ["energy_drink", 1], ["glow_wall", 3]]:
 		inventory.add(entry[0], entry[1])
 		_load_new_gun(entry[0])
 		_offer_to_belt(entry[0])
@@ -351,6 +357,8 @@ func quick(what: String) -> void:
 			combat.reload()
 		"cook":
 			quick_cook()
+		"wall":
+			throw_wall()
 		_:
 			quick_use(what)
 
@@ -481,7 +489,31 @@ func _tick_craft(delta: float) -> void:
 		_cook_next()
 
 
+## Cover between you and what you look at, at once and on any ground.
+func throw_wall() -> bool:
+	if vitals.is_down or inventory.count("glow_wall") == 0:
+		notice.emit("No glow walls left. Craft one from 3 stones and 2 leaves", "glow_wall")
+		return false
+	if world.time() < _next_wall:
+		return false
+	var look := body.camera_rig.camera.global_basis.z
+	var ahead := -Vector3(look.x, 0.0, look.z).normalized()
+	var at := body.global_position + ahead * 1.7
+	if body.terrain.shore_distance(at.x, at.z) < -0.6:
+		notice.emit("The water is too deep here", "")
+		return false
+	_next_wall = world.time() + 0.6
+	inventory.remove("glow_wall")
+	body.face_camera()
+	world.build("glow_wall", at, atan2(-ahead.x, -ahead.z))
+	world.play("place", at, 3.0, 9.0, 1.4)
+	note("placed_glow_wall")
+	return true
+
+
 func place(id: String) -> bool:
+	if id == "glow_wall":
+		return throw_wall()
 	if vitals.is_down or ItemDb.ITEMS[id]["kind"] != "camp" or inventory.count(id) == 0:
 		return false
 	var ahead := body.facing()
@@ -501,6 +533,9 @@ func place(id: String) -> bool:
 # --- Danger ------------------------------------------------------------------------
 
 func take_hit(amount: float, cause: String, from: Vector3) -> void:
+	if body.is_remote:
+		Net.sync.hit_friend(self, amount, cause, from)
+		return
 	hit_taken.emit(from)
 	vitals.damage(amount * (1.0 - armor()), cause)
 

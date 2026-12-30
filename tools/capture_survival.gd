@@ -2,7 +2,7 @@ extends Node
 ## Saves pictures of the survival features: weapons in the hand, animals, screens.
 ##   godot --fixed-fps 60 --path . res://tools/capture_survival.tscn -- <folder> [shot,shot,...] [quality 0-2] [touch]
 
-const ALL := "pistol,pistol_side,smg_side,shotgun_side,assault_rifle,assault_rifle_side,machine_gun_side,sniper_side,scope,worn,loot,reload,hud,spear,axe,chop,rifle,rifle_side,bow,bow_side,torch,eat,deer,boar,wolf,rabbit,fire,camp,berries,bag,craft,chest,sit,lie,dusk,night,flashlight,torch_night,rain,fog,outpost,fight,gate,gate_open,tent,done,down"
+const ALL := "pistol,pistol_side,smg_side,shotgun_side,assault_rifle,assault_rifle_side,machine_gun_side,sniper_side,scope,worn,loot,reload,hud,spear,axe,chop,rifle,rifle_side,bow,bow_side,torch,eat,deer,boar,wolf,rabbit,fire,camp,berries,bag,craft,chest,sit,lie,dusk,night,flashlight,torch_night,rain,fog,outpost,fight,wall,aim_red,gate,gate_open,tent,done,down"
 
 var stage: ForestStage
 var s: Survivor
@@ -231,6 +231,37 @@ func _shoot(folder: String, shot: String) -> void:
 			for i in 75:
 				s.vitals.health = maxf(s.vitals.health, 70.0)
 				await _wait(1)
+		"wall", "wall_front", "aim_red":
+			s.hold("ak47")
+			s.mags["ak47"] = 30
+			stage.cycle.running = false
+			stage.cycle.skip_to(11.0)
+			s.inventory.add("glow_wall", 3)
+			for old in stage.world.walls.duplicate():
+				old.free()
+			for enemy in stage.world.enemies.enemies.duplicate():
+				stage.world.enemies.remove(enemy)
+			var bandit := stage.world.enemies.spawn("soldier", player.global_position + player.facing() * 9.0)
+			bandit.set_physics_process(false)
+			var rig := player.camera_rig
+			await _wait(20)
+			for i in 34:
+				if shot != "aim_red":
+					break
+				var to := (bandit.global_position + Vector3.UP * 1.2 - rig.camera.global_position).normalized()
+				rig.yaw = atan2(-to.x, -to.z)
+				rig.pitch = asin(to.y)
+				player.input.aim_held = true
+				player.input.attack_held = i > 26
+				await _wait(1)
+			if shot != "aim_red":
+				stage.world.enemies.remove(bandit)
+				_view(0.0, -0.08, 3.4)
+				await _wait(2)
+				s.throw_wall()
+				await _wait(30)
+				_view(2.5 if shot == "wall_front" else 0.35, -0.12, 4.6)
+				await _wait(10)
 		"gate", "gate_night", "gate_open":
 			stage.cycle.running = false
 			stage.cycle.skip_to(22.0 if shot == "gate_night" else 11.0)

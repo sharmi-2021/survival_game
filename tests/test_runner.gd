@@ -23,7 +23,7 @@ func _ready() -> void:
 	var only := OS.get_cmdline_user_args()
 	for test: String in ["walk_and_run", "jump", "tree_blocks", "steep_rock", "wading", "camera", "touch", "pause", "fall_recovery",
 			"inventory", "vitals", "gathering", "chest", "crafting", "placing", "water", "melee", "chopping", "bow", "rifle", "auto_gun", "scope", "equipment", "loot", "quick_buttons", "map", "supply_drop", "touch_shooter", "carcass", "fishing", "herd", "wolf", "bag_screen", "collapse",
-			"stances", "night", "tent", "enemy_sight", "enemy_fight", "camps", "gate", "campaign"]:
+			"stances", "night", "tent", "enemy_sight", "enemy_fight", "red_aim", "glow_wall", "camps", "gate", "campaign"]:
 		if only.is_empty() or test in only:
 			await call("_test_" + test)
 	print("\n%d passed, %d failed" % [_passed, _failed])
@@ -614,7 +614,7 @@ func _test_melee() -> void:
 	_action("attack", false)
 	await ticks(40)
 	check(boar.health < before, "a thrust hurts the boar (%d of %d)" % [boar.health, before])
-	_stage.world.wildlife._remove(boar)
+	_stage.world.wildlife.remove(boar)
 
 
 func _test_chopping() -> void:
@@ -661,7 +661,7 @@ func _test_bow() -> void:
 	_action("aim", false)
 	check(s.inventory.count("arrow") == 4, "one arrow is used")
 	check(deer.health < 60.0, "it hits the deer 16 m away (%d health left)" % deer.health)
-	_stage.world.wildlife._remove(deer)
+	_stage.world.wildlife.remove(deer)
 
 
 func _test_rifle() -> void:
@@ -701,7 +701,7 @@ func _test_rifle() -> void:
 	check(s.combat.loaded() == 2, "the bolt needs time between shots")
 	_action("aim", false)
 	await ticks(90)
-	_stage.world.wildlife._remove(other)
+	_stage.world.wildlife.remove(other)
 
 
 func _look_at(point: Vector3) -> void:
@@ -1014,8 +1014,8 @@ func _test_herd() -> void:
 		if _stage.terrain.shore_distance(animal.global_position.x, animal.global_position.z) < 0.0 or absf(animal.global_position.y - _stage.terrain.height_at(animal.global_position.x, animal.global_position.z)) > 0.05:
 			bad += 1
 	check(bad == 0, "every animal stands on dry ground")
-	wildlife._remove(a)
-	wildlife._remove(b)
+	wildlife.remove(a)
+	wildlife.remove(b)
 
 
 func _test_wolf() -> void:
@@ -1038,7 +1038,7 @@ func _test_wolf() -> void:
 	wolf.take_damage(40.0, from)
 	await ticks(200)
 	check(wolf.state == Animal.State.FLEE, "a wounded wolf runs")
-	wildlife._remove(wolf)
+	wildlife.remove(wolf)
 
 
 func _test_bag_screen() -> void:
@@ -1283,6 +1283,118 @@ func _test_enemy_fight() -> void:
 	for thing in _stage.world.loot_near(enemy.global_position, 3.0):
 		ammo = ammo or thing.item == "medium_ammo"
 	check(ammo, "the soldier drops ammunition")
+
+
+func _aim_rig_at(point: Vector3) -> void:
+	var rig := _stage.player.camera_rig
+	var to := (point - rig.camera.global_position).normalized()
+	rig.yaw = atan2(-to.x, -to.z)
+	rig.pitch = asin(to.y)
+
+
+func _test_red_aim() -> void:
+	print("Red aim point and hit marks")
+	var player := _stage.player
+	var enemy := await _lone_enemy("soldier", 14.0)
+	enemy.set_physics_process(false)
+	player.survivor.inventory.add("ak47", 1)
+	player.survivor.hold("ak47")
+	player.survivor.mags["ak47"] = 30
+	var combat := player.combat
+	var hits: Array[Array] = []
+	var note := func(at: Vector3, damage: float, head: bool, down: bool) -> void: hits.append([at, damage, head, down])
+	combat.hit.connect(note)
+	for i in 40:
+		_aim_rig_at(enemy.global_position + Vector3.UP * 1.15)
+		await ticks(1)
+	check(combat.target_in_sight == 1, "the aim point is red on an enemy")
+	for i in 40:
+		_aim_rig_at(enemy.global_position + Vector3.UP * 1.66)
+		await ticks(1)
+	check(combat.target_in_sight == 2, "a ring shows a headshot")
+	var side := (enemy.global_position - player.global_position).cross(Vector3.UP).normalized() * 3.0
+	for i in 40:
+		_aim_rig_at(enemy.global_position + side + Vector3.UP * 1.15)
+		await ticks(1)
+	check(combat.target_in_sight == 0, "and is normal beside the enemy")
+	var before := enemy.health
+	for i in 60:
+		player.input.aim_held = true
+		player.input.attack_held = i > 30
+		_aim_rig_at(enemy.global_position + Vector3.UP * 1.15)
+		await ticks(1)
+		if not hits.is_empty():
+			break
+	player.input.release_hands()
+	check(not hits.is_empty() and (hits[0][0] as Vector3).distance_to(enemy.global_position + Vector3.UP) < 1.2, "a hit shows where it went in")
+	check(not hits.is_empty() and is_equal_approx(before - enemy.health, hits[0][1]), "with the damage it did")
+	var hud: SurvivalHud = (_stage.get_node("Hud") as GameHud).find_children("*", "SurvivalHud", true, false)[0]
+	check(not hud._wounds.is_empty() and hud._hit_mark > 0.0, "on the screen")
+	combat.hit.disconnect(note)
+
+
+func _test_glow_wall() -> void:
+	print("Glow wall")
+	var player := _stage.player
+	var s := player.survivor
+	var enemy := await _lone_enemy("soldier", 14.0)
+	var kit := s.inventory.count("glow_wall")
+	if kit > 0:
+		s.inventory.remove("glow_wall", kit)
+	check(not s.throw_wall(), "without one nothing happens")
+	s.inventory.add("glow_wall", 3)
+	_aim_rig_at(enemy.global_position + Vector3.UP)
+	await ticks(2)
+	s.quick("wall")
+	check(_stage.world.walls.size() == 1 and s.inventory.count("glow_wall") == 2, "one press puts it up")
+	var wall := _stage.world.walls[0]
+	await ticks(20)
+	var eye := enemy.global_position + Vector3.UP * 1.5
+	check(not _stage.world.enemies.clear_line(eye, player.global_position + Vector3.UP * 1.25), "it hides you from the enemy")
+	enemy.hear(player.global_position)
+	enemy._start_fight()
+	enemy._last_seen = player.global_position
+	player.vitals.health = 100.0
+	for i in 400:
+		enemy._goal = Vector3.INF
+		enemy._goal_wait = 9.0
+		await ticks(1)
+	check(player.vitals.health > 99.0, "bullets do not come through")
+	check(wall.health < GlowWall.HEALTH, "the bandit shoots at the wall")
+	var side := wall.to_global(Vector3(0.0, 0.0, -0.1))
+	check(wall.keep_out(side, 0.4).distance_to(side) > 0.3, "nobody walks through it")
+	var start := player.global_position
+	_action("move_forward", true)
+	await ticks(70)
+	_action("move_forward", false)
+	check(player.global_position.distance_to(start) < 1.6, "you do not either")
+	wall.take(9999.0, wall.global_position)
+	await ticks(3)
+	check(_stage.world.walls.is_empty(), "it breaks when it is shot to pieces")
+	await settle(_stage.spawn_point(), _stage.spawn_point() + Vector3.FORWARD)
+	await ticks(40)
+	s.throw_wall()
+	_stage.world.walls[0]._age = GlowWall.LIFE
+	await ticks(3)
+	check(_stage.world.walls.is_empty(), "or after two minutes")
+	_stage.world.enemies.remove(enemy)
+	for other in _stage.world.wildlife.animals.duplicate():
+		_stage.world.wildlife.remove(other)
+	s.throw_wall()
+	await ticks(40)
+	s.throw_wall()
+	var from := _stage.world.walls[0].global_position + (_stage.world.walls[0].global_position - player.global_position) * 3.0
+	var wolf := _stage.world.wildlife.spawn("wolf", _stage.world.ground(from), 990)
+	await ticks(25)
+	var inside := false
+	for i in 300:
+		await ticks(1)
+		for w in _stage.world.walls:
+			inside = inside or (w.keep_out(wolf.global_position, 0.05) - wolf.global_position).length() > 0.02
+	check(not inside, "a wolf has to go around it")
+	_stage.world.wildlife.remove(wolf)
+	for w in _stage.world.walls.duplicate():
+		w.show_health(0.0)
 
 
 func _test_camps() -> void:

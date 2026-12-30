@@ -120,7 +120,7 @@ func build(progress: Callable) -> void:
 	cycle.world = world
 	cycle.night_fell.connect(world.enemies.on_night)
 	cycle.morning_came.connect(world.enemies.on_morning)
-	world.enemies.amount = info["enemies"]
+	world.enemies.amount = float(info["enemies"]) * (1.0 + 0.25 * maxi(0, Net.players.size() - 1))
 	world.enemies.skill = info["skill"]
 	await world.populate(spawn, camp_at, outposts, gate_at)
 
@@ -141,6 +141,7 @@ func build(progress: Callable) -> void:
 	cycle.player = player
 	cycle.running = true
 	is_built = true
+	Net.sync.open(self)
 	built.emit()
 
 

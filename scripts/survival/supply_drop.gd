@@ -6,14 +6,15 @@ extends Node3D
 const HEIGHT := 70.0
 const FALL_SPEED := 4.2
 const CONTENTS: Array[Dictionary] = [
-	{"ak47": 1, "medium_ammo": 120, "helmet": 1, "medkit": 1},
-	{"svd": 1, "cartridge": 30, "vest": 1, "energy_drink": 2},
-	{"m4": 1, "medium_ammo": 120, "vest": 1, "medkit": 1},
-	{"sniper": 1, "cartridge": 25, "helmet": 1, "canned_food": 3},
-	{"machine_gun": 1, "medium_ammo": 200, "big_pack": 1, "medkit": 1},
+	{"ak47": 1, "medium_ammo": 120, "helmet": 1, "medkit": 1, "glow_wall": 3},
+	{"svd": 1, "cartridge": 30, "vest": 1, "energy_drink": 2, "glow_wall": 3},
+	{"m4": 1, "medium_ammo": 120, "vest": 1, "medkit": 1, "glow_wall": 3},
+	{"sniper": 1, "cartridge": 25, "helmet": 1, "canned_food": 3, "glow_wall": 3},
+	{"machine_gun": 1, "medium_ammo": 200, "big_pack": 1, "medkit": 1, "glow_wall": 3},
 ]
 
 var world: SurvivalWorld
+var index := 0                        ## Which of the CONTENTS.
 var landing := Vector3.ZERO
 
 var _sway := 0.0

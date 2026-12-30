@@ -10,6 +10,7 @@ const COOK_RANGE := 3.2
 
 var world: SurvivalWorld
 var fuel := START_FUEL
+var id := ""
 
 var _flames: Array[CPUParticles3D] = []
 var _sound := AudioStreamPlayer3D.new()
@@ -55,10 +56,15 @@ func is_burning() -> bool:
 func feed(survivor: Survivor) -> bool:
 	if fuel + FUEL_PER_WOOD > MAX_FUEL or not survivor.inventory.remove("wood"):
 		return false
-	fuel += FUEL_PER_WOOD
-	_show_fire()
+	set_fuel(fuel + FUEL_PER_WOOD)
+	Net.sync.event("fuel", [id, fuel])
 	world.play("place", global_position, -8.0)
 	return true
+
+
+func set_fuel(amount: float) -> void:
+	fuel = amount
+	_show_fire()
 
 
 func _physics_process(delta: float) -> void:
