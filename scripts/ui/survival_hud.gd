@@ -134,7 +134,7 @@ func follow(survivor: Survivor) -> void:
 	var cycle := survivor.world.cycle
 	if cycle:
 		cycle.night_fell.connect(func() -> void:
-			message("Night is here. Enemies come for you in the dark", "")
+			message("Night is here. Somebody may walk past. Stay hidden or be ready", "")
 			message("Tap the light button, or sleep in a tent" if GameSettings.use_touch_controls() else "Press T for your flashlight, or sleep in a tent", "flashlight"))
 		cycle.morning_came.connect(func() -> void: message("Good morning. You made it through the night", ""))
 	survivor.combat.hit.connect(_on_hit)

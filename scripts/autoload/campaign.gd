@@ -3,12 +3,18 @@ extends Node
 ## Autoload name: Campaign. Saved when a stage is completed.
 
 const SAVE_PATH := "user://campaign.json"
-## One entry per stage. "enemies" multiplies their number, "skill" their aim.
+## One entry per stage. "enemies" multiplies their number, "skill" their aim,
+## "eyes" how far they notice you. "fighters" is how many may be after the
+## players at the same time. "teams" live in the three camps.
 const STAGES: Array[Dictionary] = [
 	{"name": "Danger Forest", "about": "Find three keys, survive the night and open the gate", "seed": 2024, "bends": Vector4(14.0, 0.026, 0.6, 7.0),
-		"snow": 0.0, "cold": 0.0, "hour": 9.5, "enemies": 1.0, "skill": 1.0},
+		"snow": 0.0, "cold": 0.0, "hour": 9.5, "enemies": 1.0, "skill": 0.8, "eyes": 0.75, "fighters": 2, "walkers": 3,
+		"teams": [["leader", "scout"], ["leader", "soldier"], ["leader", "scout"]],
+		"waves": [[2.0, ["scout"]], [25.0, ["soldier"]], [52.0, ["commander", "scout"]]]},
 	{"name": "Frozen Valley", "about": "Stay warm, take the keys and get out of the snow", "seed": 7319, "bends": Vector4(17.0, 0.021, 2.5, 5.0),
-		"snow": 1.0, "cold": 1.6, "hour": 13.0, "enemies": 1.4, "skill": 1.3},
+		"snow": 1.0, "cold": 1.6, "hour": 13.0, "enemies": 1.2, "skill": 1.2, "eyes": 1.0, "fighters": 3, "walkers": 5,
+		"teams": [["leader", "soldier", "scout"], ["leader", "raider", "scout"], ["leader", "sniper", "soldier"]],
+		"waves": [[2.0, ["scout", "soldier"]], [25.0, ["raider", "soldier"]], [52.0, ["commander", "soldier", "raider"]]]},
 ]
 
 var path := SAVE_PATH

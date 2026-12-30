@@ -1,7 +1,8 @@
 class_name Gate
 extends Node3D
 ## The end of a stage. Three keys start the motor; the gate needs time, and the
-## noise brings every enemy in the forest. Hold out, then walk through.
+## noise brings enemies, only as many at once as the stage allows. Hold out,
+## then walk through.
 
 signal passed
 
@@ -10,11 +11,6 @@ enum State { LOCKED, OPENING, OPEN }
 const KEYS := 3
 const OPEN_SECONDS := 80.0
 const HOLD_RANGE := 30.0             ## The motor stops when everybody is further away.
-const WAVES: Array[Array] = [
-	[2.0, ["scout", "scout", "soldier"]],
-	[24.0, ["raider", "soldier", "scout"]],
-	[50.0, ["commander", "soldier", "raider", "scout"]],
-]
 
 var world: SurvivalWorld
 var state := State.LOCKED
@@ -23,6 +19,9 @@ var commander: Enemy
 
 var _doors: Array[MeshInstance3D] = []
 var _wave := 0
+var _coming: Array[String] = []        ## Called, but waiting until there is room.
+var _sent: Array[Enemy] = []
+var _waves: Array = Campaign.info()["waves"]
 var _siren := AudioStreamPlayer3D.new()
 var _blocker: StaticBody3D
 var _slide := 0.0
@@ -111,7 +110,7 @@ func status() -> String:
 				return "The motor stopped. Go back to the gate"
 			if seconds_left() > 0:
 				return "Hold the gate: %d seconds" % seconds_left()
-			return "Defeat the commander"
+			return "Defeat the commander" if commander else "Beat the last enemies here"
 		State.OPEN:
 			return "Go through the gate"
 	return "Open the gate in the north with the 3 keys"
@@ -129,10 +128,11 @@ func _physics_process(delta: float) -> void:
 				return
 			if _is_guarded():
 				progress += delta
-			while _wave < WAVES.size() and progress >= float(WAVES[_wave][0]):
-				_send_wave(WAVES[_wave][1])
+			while _wave < _waves.size() and progress >= float(_waves[_wave][0]):
+				_coming.assign(_waves[_wave][1] + _coming)
 				_wave += 1
-			if progress >= OPEN_SECONDS and (commander == null or commander.is_dead()):
+			_send_next()
+			if progress >= OPEN_SECONDS and not "commander" in _coming and (commander == null or commander.is_dead()):
 				open()
 		State.OPEN:
 			if _slide < 1.0:
@@ -152,15 +152,16 @@ func _physics_process(delta: float) -> void:
 					return
 
 
-func _send_wave(kinds: Array) -> void:
-	var team := kinds.duplicate()
-	for extra in roundi((world.enemies.amount - 1.0) * 3.0):
-		team.append("soldier")
-	for enemy in world.enemies.raid(team, front(), 34.0):
+func _send_next() -> void:
+	_sent = _sent.filter(func(e: Enemy) -> bool: return is_instance_valid(e) and not e.is_dead())
+	if _coming.is_empty() or _sent.size() >= world.enemies.fighters:
+		return
+	for enemy in world.enemies.raid([_coming.pop_front()], front(), 34.0):
+		_sent.append(enemy)
 		if enemy.kind == "commander":
 			commander = enemy
 			world.tell("The commander is here", "")
-	world.play("shout_1", front(), 3.0, 20.0)
+			world.play("shout_1", front(), 3.0, 20.0)
 
 
 func open() -> void:

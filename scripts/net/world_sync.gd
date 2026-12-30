@@ -468,7 +468,7 @@ func _pack() -> PackedByteArray:
 	b.put_u8(world.enemies.enemies.size())
 	for enemy in world.enemies.enemies:
 		_put_body(b, enemy.nid, _enemy_kinds.find(enemy.kind), enemy.global_position, enemy._heading, enemy.horizontal_speed())
-		b.put_u8(enemy.state | int(enemy.stance) << 2 | int(enemy.key_holder) << 4 | int(enemy._sees or enemy._at_wall) << 5)
+		b.put_u8(enemy.state | int(enemy.stance) << 2 | int(enemy.key_holder) << 4 | int(enemy._sees or enemy._at_wall) << 5 | int(enemy._gathers) << 6)
 		b.put_u8(clampi(ceili(enemy.health / float(Enemy.KINDS[enemy.kind]["health"]) * 250.0), 0, 250))
 		b.put_8(clampi(int(enemy._pitch * 60.0), -120, 120))
 	return b.data_array

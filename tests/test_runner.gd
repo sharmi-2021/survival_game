@@ -23,7 +23,7 @@ func _ready() -> void:
 	var only := OS.get_cmdline_user_args()
 	for test: String in ["walk_and_run", "jump", "tree_blocks", "steep_rock", "wading", "camera", "touch", "pause", "fall_recovery",
 			"inventory", "vitals", "gathering", "chest", "crafting", "placing", "water", "melee", "chopping", "bow", "rifle", "auto_gun", "scope", "equipment", "loot", "quick_buttons", "map", "supply_drop", "touch_shooter", "carcass", "fishing", "herd", "wolf", "bag_screen", "collapse",
-			"stances", "night", "tent", "enemy_sight", "enemy_fight", "red_aim", "glow_wall", "camps", "gate", "campaign"]:
+			"stances", "night", "tent", "enemy_sight", "enemy_fight", "red_aim", "glow_wall", "calm_enemies", "camps", "gate", "campaign"]:
 		if only.is_empty() or test in only:
 			await call("_test_" + test)
 	print("\n%d passed, %d failed" % [_passed, _failed])
@@ -1397,6 +1397,76 @@ func _test_glow_wall() -> void:
 		w.show_health(0.0)
 
 
+func _test_calm_enemies() -> void:
+	print("Enemies with a life of their own")
+	var world := _stage.world
+	var force := world.enemies
+	var player := _stage.player
+	player.survivor.light_on = false
+	var counts := {}
+	for i in Campaign.STAGES[0]["teams"].size():
+		counts[i] = Campaign.STAGES[0]["teams"][i].size()
+	check(counts.values().max() <= 2 and force.fighters == 2, "two in a camp, and two may fight at once")
+	for enemy in force.enemies.duplicate():
+		force.remove(enemy)
+	await settle(_stage.spawn_point(), _stage.spawn_point() + Vector3.FORWARD)
+	force.process_mode = Node.PROCESS_MODE_INHERIT
+	# nobody near: they work, sit and sleep
+	var camp := _stage.outposts[0]
+	var people: Array[Enemy] = []
+	for i in 2:
+		var enemy := force.spawn(["leader", "scout"][i], force.free_spot(camp, 3.0, 7.0))
+		enemy.home = camp
+		enemy.camp = 0
+		enemy.roam = 12.0
+		people.append(enemy)
+	var seen := {}
+	var fought := false
+	for i in 60 * 100:
+		await ticks(1)
+		for enemy in people:
+			fought = fought or enemy.is_fighting()
+			if enemy._job_left > 0.0 and enemy._goal == Vector3.INF:
+				seen[Enemy.Job.keys()[enemy.job]] = true
+				if enemy.job == Enemy.Job.SLEEP:
+					seen["prone"] = enemy.stance == PlayerController.Stance.PRONE or seen.has("prone")
+	check(not fought, "far from players nobody fights")
+	check(seen.size() >= 3, "they gather food, sit at the fire and sleep %s" % [seen.keys()])
+	# six around the player: at most two come
+	for enemy in force.enemies.duplicate():
+		force.remove(enemy)
+	var here := player.global_position
+	for i in 6:
+		var enemy := force.spawn("scout", force.free_spot(here + Vector3.FORWARD.rotated(Vector3.UP, i * TAU / 6.0) * 17.0, 0.0, 3.0))
+		var to := here - enemy.global_position
+		enemy._heading = atan2(-to.x, -to.z)
+	var most := 0
+	var any_shot := false
+	force.loud_noise(here, 80.0)
+	check(force.engaged().size() == 1, "a shot brings one, not all")
+	for i in 60 * 25:
+		player.vitals.health = 100.0
+		await ticks(1)
+		most = maxi(most, force.engaged().size())
+		any_shot = any_shot or force.enemies.any(func(e: Enemy) -> bool: return e.is_fighting())
+	check(any_shot and most == 2, "of six who see you, %d fight" % most)
+	var third: Enemy = null
+	for enemy in force.enemies:
+		if not enemy in force.engaged():
+			third = enemy
+	third.take_damage(10.0, here)
+	check(third.is_fighting() and force.engaged().size() == 2, "whoever you shoot fights back, and another steps back")
+	# at night
+	for enemy in force.enemies.duplicate():
+		force.remove(enemy)
+	force.on_night()
+	await ticks(60 * 28)
+	check(force.alive() == 1 and not force.enemies[0].is_hunter, "at night one walks past, who does not know where you are")
+	force.on_morning()
+	for enemy in force.enemies.duplicate():
+		force.remove(enemy)
+
+
 func _test_camps() -> void:
 	print("Enemy camps")
 	var fresh := EnemyForce.new()
@@ -1444,11 +1514,11 @@ func _test_gate() -> void:
 		if i % 60 == 0:
 			most = maxi(most, world.enemies.alive())
 		await get_tree().physics_frame
-		if gate.commander and i % 400 == 0:
+		if i % 400 == 0:
 			for enemy in world.enemies.enemies.duplicate():
 				if not enemy.is_dead() and enemy != gate.commander:
 					enemy.take_damage(1000.0, player.global_position)
-	check(most >= 6 and gate.commander != null, "enemies attack in waves (up to %d at once), with a commander" % most)
+	check(most >= 2 and most <= world.enemies.fighters + 1 and gate.commander != null, "they come one by one (up to %d at once), with a commander" % most)
 	check(gate.state == Gate.State.OPENING, "the gate waits for the commander's defeat")
 	gate.commander.take_damage(5000.0, player.global_position)
 	await ticks(200)

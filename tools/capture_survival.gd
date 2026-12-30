@@ -2,7 +2,7 @@ extends Node
 ## Saves pictures of the survival features: weapons in the hand, animals, screens.
 ##   godot --fixed-fps 60 --path . res://tools/capture_survival.tscn -- <folder> [shot,shot,...] [quality 0-2] [touch]
 
-const ALL := "pistol,pistol_side,smg_side,shotgun_side,assault_rifle,assault_rifle_side,machine_gun_side,sniper_side,scope,worn,loot,reload,hud,spear,axe,chop,rifle,rifle_side,bow,bow_side,torch,eat,deer,boar,wolf,rabbit,fire,camp,berries,bag,craft,chest,sit,lie,dusk,night,flashlight,torch_night,rain,fog,outpost,fight,wall,aim_red,gate,gate_open,tent,done,down"
+const ALL := "pistol,pistol_side,smg_side,shotgun_side,assault_rifle,assault_rifle_side,machine_gun_side,sniper_side,scope,worn,loot,reload,hud,spear,axe,chop,rifle,rifle_side,bow,bow_side,torch,eat,deer,boar,wolf,rabbit,fire,camp,berries,bag,craft,chest,sit,lie,dusk,night,flashlight,torch_night,rain,fog,outpost,camp_life,fight,wall,aim_red,gate,gate_open,tent,done,down"
 
 var stage: ForestStage
 var s: Survivor
@@ -262,6 +262,29 @@ func _shoot(folder: String, shot: String) -> void:
 				await _wait(30)
 				_view(2.5 if shot == "wall_front" else 0.35, -0.12, 4.6)
 				await _wait(10)
+		"camp_life":
+			stage.cycle.running = false
+			stage.cycle.skip_to(11.0)
+			var place := stage.outposts[0]
+			var force := stage.world.enemies
+			var jobs := [Enemy.Job.SIT, Enemy.Job.SLEEP, Enemy.Job.GATHER]
+			for enemy in force.enemies.duplicate():
+				force.remove(enemy)
+			for job: Enemy.Job in jobs:
+				var enemy := force.spawn(["leader", "scout", "soldier"][job - 1], place + Vector3(3, 0, 0))
+				enemy.home = place
+				enemy.camp = 0
+				enemy.roam = 8.0
+				for attempt in 200:
+					enemy._job_left = 0.0
+					enemy._find_job()
+					if enemy.job == job:
+						break
+				enemy.global_position = enemy.job_at
+				enemy._job_left = 60.0
+			player.teleport(stage.world.ground(place - force.tents[0].basis.z * 9.0 + Vector3(2, 0, 0)), place)
+			_view(0.0, -0.22, 3.6)
+			await _wait(100)
 		"gate", "gate_night", "gate_open":
 			stage.cycle.running = false
 			stage.cycle.skip_to(22.0 if shot == "gate_night" else 11.0)

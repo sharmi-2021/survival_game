@@ -70,10 +70,10 @@ Round pictures mark guns and supplies, white dots mark plants, wood and stones. 
 
 ## Finishing a stage
 
-- **Enemies:** three camps (red skulls on the maps) and patrols between them. They see less of you when you sit or lie down, in fog and at night, and they come to look after a shot. A red arc shows where you were hit from.
+- **Enemies:** three camps (red skulls on the maps) with two people each, and a few who walk through the forest alone. They look for food, sit at the fire or sleep in a tent, and shoot only after they see you or when you shoot them. Never more than two are after you at once in the first stage, three in the second. They see less of you when you sit or lie down, in fog and at night, and after a shot the nearest one comes to look. A red arc shows where you were hit from.
 - **Keys:** the leader of each camp drops a gate key. Three keys open the gate in the north.
-- **Gate:** the motor needs 80 seconds and only runs while you are within 30 m. Three waves attack, the last with a commander who must be beaten. Then walk through.
-- **Night:** falls after about four minutes and lasts about three. It is cold, and enemies come for you three times. Stay near a fire or hold a torch to keep warm. The flashlight helps you see and also makes you easier to see.
+- **Gate:** the motor needs 80 seconds and only runs while you are within 30 m. The noise brings enemies one by one, the last with a commander who must be beaten. Then walk through.
+- **Night:** falls after about four minutes and lasts about three. It is cold, and sometimes one or two bandits walk past without knowing where you are. Stay near a fire or hold a torch to keep warm. The flashlight helps you see and also makes you easier to see.
 - **Tent:** one lies in the forest, or make one from 4 wood, 12 leaves and 3 rope. At night you can sleep in it until morning if nobody is fighting you. You also wake up there after losing a life.
 - **Next stage:** Frozen Valley is colder and has more enemies. You keep your bag. The open stage and your bag are saved in the browser when you finish a stage; the middle of a stage is not saved.
 

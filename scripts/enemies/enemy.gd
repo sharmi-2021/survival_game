@@ -1,7 +1,8 @@
 class_name Enemy
 extends Node3D
-## An armed bandit: patrols, listens and looks, calls friends, takes positions
-## around the player and shoots. Moves on the terrain height like the animals.
+## An armed bandit with a life: looks for food, sits at the fire, sleeps in a
+## tent. Shoots at players after seeing them, or when shot at. Moves on the
+## terrain height like the animals.
 
 signal jumped                         # PlayerVisual listens to these on every body
 signal landed(speed: float)
@@ -23,6 +24,9 @@ const DRAW_RANGE := 120.0
 const SIGHT := 46.0                   ## Metres on a clear day, straight ahead.
 const LOSE_AFTER := 9.0
 const EDGE := 124.0
+const TENT_DOOR := 1.45               ## Sleepers lie with the head out of the door.
+
+enum Job { WALK, GATHER, SIT, SLEEP }
 
 var kind := "soldier"
 var force: EnemyForce
@@ -31,7 +35,12 @@ var health := 100.0
 var state := State.PATROL
 var home := Vector3.ZERO              ## Patrols walk around here.
 var roam := 9.0
-var is_hunter := false                ## Night raiders and gate waves always come for the player.
+var is_hunter := false                ## Called by the noise of the gate: knows where the player is.
+var is_visitor := false               ## Walks past at night, gone in the morning.
+var is_walker := false                ## Lives alone in the forest.
+var camp := -1                        ## Which camp is home, or -1.
+var job := Job.WALK
+var job_at := Vector3.INF             ## Where the job is done.
 var key_holder := false
 var nid := 0                          ## The same on every device.
 var is_puppet := false                ## Shows what the host says, thinks nothing.
@@ -55,6 +64,10 @@ var _last_seen := Vector3.ZERO
 var _unseen := 0.0
 var _goal := Vector3.INF
 var _goal_wait := 0.0
+var _job_left := 0.0                  ## Seconds at the place of the job.
+var _job_turn := 0.0                  ## Where to look meanwhile.
+var _gather_wait := 0.0
+var _gathers := false                 ## Told to the clients.
 var _burst := 0
 var _shot_wait := 1.0
 var _steady := 0.0                    ## Seconds the target has been in the sights.
@@ -152,7 +165,7 @@ func take_damage(amount: float, from: Vector3, head := false) -> void:
 	_dodge = 1.0
 	_goal_wait = 0.0
 	if state != State.FIGHT:
-		_start_fight()
+		_start_fight(true)
 
 
 # --- Thinking -----------------------------------------------------------------------------
@@ -171,6 +184,8 @@ func _physics_process(delta: float) -> void:
 		return
 	if is_puppet:
 		_follow_goal(delta)
+		if _gathers:
+			_gather(delta)
 		visual.step(delta)
 		return
 	_think -= delta
@@ -192,6 +207,7 @@ func follow(at: Vector3, heading: float, speed: float, flags: int, share: float,
 	stance = ((flags >> 2) & 3) as PlayerController.Stance
 	key_holder = bool(flags & 16)
 	_sees = bool(flags & 32)
+	_gathers = bool(flags & 64)
 	health = share * float(_info["health"])
 	home = at
 	_goal = at
@@ -235,7 +251,9 @@ func _look() -> void:
 	var chest := BodyShape.chest(body.global_position, body.facing(), body.stance)
 	var to := chest - eye
 	var distance := to.length()
-	var reach := SIGHT * force.world.sight() * _target.visibility()
+	var reach := SIGHT * force.eyes * force.world.sight() * _target.visibility()
+	if job == Job.SLEEP and _job_left > 0.0 and state == State.PATROL:
+		reach *= 0.12                      # asleep
 	if state == State.FIGHT:
 		reach = maxf(reach * 1.7, 14.0)
 	elif is_hunter:
@@ -250,7 +268,7 @@ func _look() -> void:
 	if _sees:
 		_last_seen = body.global_position
 		_unseen = 0.0
-		_alert = minf(1.0, _alert + THINK_EVERY * lerpf(3.2, 0.7, clampf(distance / maxf(reach, 1.0), 0.0, 1.0)))
+		_alert = minf(1.0, _alert + THINK_EVERY * lerpf(0.75, 1.0, force.eyes - 0.25) * lerpf(2.6, 0.55, clampf(distance / maxf(reach, 1.0), 0.0, 1.0)))
 	else:
 		_unseen += THINK_EVERY
 		_steady = 0.0
@@ -263,16 +281,19 @@ func _look() -> void:
 func _decide() -> void:
 	match state:
 		State.PATROL:
-			stance = PlayerController.Stance.STAND
+			if is_hunter and _target:
+				hear(_target.body.global_position)
+			if state != State.PATROL:
+				return
 			if _alert >= 1.0:
 				_start_fight()
-			elif _alert > 0.35:
-				hear(_last_seen)
+			elif _alert > 0.45 and _job_left > 0.0:      # looks up from the work
+				stance = PlayerController.Stance.STAND
+				_job_left = minf(_job_left, 1.0)
+				var to := _last_seen - global_position
+				_job_turn = atan2(-to.x, -to.z)
 			else:
-				_goal_wait -= THINK_EVERY
-				if _goal == Vector3.INF or _goal_wait <= 0.0:
-					_goal_wait = randf_range(6.0, 14.0)
-					_goal = force.free_spot(home, 1.0, roam)
+				_live()
 		State.SEARCH:
 			stance = PlayerController.Stance.STAND
 			if _alert >= 0.7 and _sees:
@@ -284,12 +305,92 @@ func _decide() -> void:
 			if _goal_wait <= 0.0:
 				_goal_wait = randf_range(3.0, 6.0)
 				_goal = _last_seen if global_position.distance_to(_last_seen) > 5.0 else force.free_spot(_last_seen, 5.0, 14.0)
-			if _unseen > 26.0 and not is_hunter:
+			if _unseen > (26.0 if force.eyes >= 1.0 else 15.0) and not is_hunter:
 				state = State.PATROL
 				_alert = 0.0
 				_goal = Vector3.INF
 		State.FIGHT:
 			_decide_fight()
+
+
+## The day of somebody who has not noticed a player.
+func _live() -> void:
+	_goal_wait -= THINK_EVERY
+	if _goal != Vector3.INF and _goal_wait > 0.0:         # on the way
+		stance = PlayerController.Stance.STAND
+	elif _job_left > 0.0:
+		if job_at != Vector3.INF and global_position.distance_to(job_at) > 2.0:
+			_job_left = 0.0                                 # never got there
+			return
+		_job_left -= THINK_EVERY
+		stance = [PlayerController.Stance.STAND, PlayerController.Stance.CROUCH, PlayerController.Stance.CROUCH, PlayerController.Stance.PRONE][job] as PlayerController.Stance
+		_gathers = job == Job.GATHER
+		if _gathers:
+			_gather(THINK_EVERY)
+	else:
+		_find_job()
+
+
+func _find_job() -> void:
+	stance = PlayerController.Stance.STAND
+	_gathers = false
+	_goal_wait = 40.0
+	_job_turn = randf() * TAU
+	var luck := randf()
+	if camp >= 0 and luck < 0.40:
+		job = Job.SIT
+		_job_left = randf_range(12.0, 26.0)
+		var turn := randf() * TAU
+		job_at = force.world.ground(home + Vector3(sin(turn), 0.0, cos(turn)) * 2.1)
+		_job_turn = turn                                  # faces the fire
+	elif camp >= 0 and luck < (0.62 if not force.world.is_night() else 0.85) and camp * 2 + 1 < force.tents.size():
+		var tent := force.tents[camp * 2 + randi() % 2]
+		var door := force.world.ground(tent * Vector3(0.0, 0.0, -TENT_DOOR))
+		if not force.is_tent_free(door, self):
+			return
+		job = Job.SLEEP
+		_job_left = randf_range(25.0, 50.0)
+		job_at = door
+		_job_turn = tent.basis.get_euler().y
+	elif luck < 0.90:
+		job = Job.GATHER
+		_job_left = randf_range(5.0, 9.0)
+		job_at = force.free_spot(home, 4.0, roam)
+	else:
+		job = Job.WALK
+		_job_left = randf_range(2.0, 5.0)
+		job_at = force.free_spot(home, 4.0, roam)
+	_goal = job_at
+
+
+## Picks things from the ground.
+func _gather(delta: float) -> void:
+	_gather_wait -= delta
+	if _gather_wait <= 0.0 and velocity.length() < 0.4:
+		_gather_wait = randf_range(2.0, 3.2)
+		visual.play_action("gather")
+
+
+func _leave_job() -> void:
+	_job_left = 0.0
+	_gathers = false
+	job_at = Vector3.INF
+	job = Job.WALK
+	stance = PlayerController.Stance.STAND
+
+
+## Enough others are after the player: go somewhere else.
+func step_back() -> void:
+	_leave_job()
+	state = State.PATROL
+	_alert = 0.0
+	_burst = 0
+	var away := global_position - _last_seen
+	away.y = 0.0
+	_job_left = 6.0
+	job_at = force.free_spot(global_position + away.normalized() * 16.0, 0.0, 5.0)
+	_goal = job_at
+	_goal_wait = 14.0
 
 
 func _decide_fight() -> void:
@@ -319,9 +420,14 @@ func _decide_fight() -> void:
 	_goal = force.free_spot(there + out.normalized().rotated(Vector3.UP, randf_range(-0.8, 0.8)) * want, 0.0, 3.0)
 
 
-func _start_fight() -> void:
+func _start_fight(must := false) -> void:
 	if state == State.DEAD:
 		return
+	if state != State.FIGHT and not force.make_room(self, must or kind == "commander"):
+		if job_at == Vector3.INF or _goal == Vector3.INF:
+			step_back()
+		return
+	_leave_job()
 	if state != State.FIGHT:
 		force.world.play("shout_%d" % randi_range(1, 2), global_position + Vector3.UP * 1.5, 2.0, 12.0, randf_range(0.85, 1.1))
 	state = State.FIGHT
@@ -333,9 +439,12 @@ func _start_fight() -> void:
 
 ## A noise or a shout: go and look.
 func hear(at: Vector3) -> void:
+	if state == State.PATROL and not force.make_room(self, kind == "commander"):
+		return
 	if state == State.PATROL or state == State.SEARCH:
 		_last_seen = force.world.ground(at)
 		if state == State.PATROL:
+			_leave_job()
 			_unseen = 0.0
 			_goal_wait = randf_range(0.2, 1.0)
 			_goal = Vector3.INF
@@ -364,7 +473,7 @@ func _move(delta: float) -> void:
 	if _goal != Vector3.INF:
 		var to := _goal - global_position
 		to.y = 0.0
-		if to.length() < 0.9:
+		if to.length() < (0.9 if state != State.PATROL else 0.35):
 			_goal = Vector3.INF
 		else:
 			way = atan2(-to.x, -to.z)
@@ -390,6 +499,8 @@ func _move(delta: float) -> void:
 	global_position = at
 	# look at the target in a fight, otherwise where the feet go
 	var yaw := way if velocity.length() > 0.3 else _heading
+	if state == State.PATROL and _goal == Vector3.INF and _job_left > 0.0:
+		yaw = _job_turn
 	if state == State.FIGHT:
 		var to := _last_seen - at
 		if velocity.length() < 3.0:

@@ -1,28 +1,34 @@
 class_name EnemyForce
 extends Node3D
-## All enemies of a stage: three guarded camps, patrols, raids at night and the
-## waves at the gate.
+## All enemies of a stage: people who live in three camps, others who walk
+## through the forest, and the ones who come when the gate opens.
+##
+## They mind their own business until they see a player. Only `fighters` of them
+## may be after the players at the same time; the others keep away.
 
 signal killed(enemy: Enemy)
 
 const MAX_ALIVE := 24
-const CAMP_TEAMS: Array[Array] = [
-	["leader", "soldier", "scout"],
-	["leader", "soldier", "raider", "scout"],
-	["leader", "sniper", "soldier", "soldier"],
-]
-const RESPAWN_PATROL := 150.0
+const RESPAWN_WALKER := 170.0
+const QUIET_AFTER_KILL := 9.0         ## Seconds in which nobody else comes to look.
 
 var world: SurvivalWorld
 var enemies: Array[Enemy] = []
 var amount := 1.0
 var skill := 1.0
+var eyes := 1.0
+var fighters := 2
+var walkers := 3
+var teams: Array = [["leader", "scout"]]
+
+var tents: Array[Transform3D] = []     ## In the camps, two each. Somebody may sleep there.
 
 var kills := 0
 
 var _start := Vector3.ZERO
-var _raids_left := 0
-var _raid_wait := 0.0
+var _visits_left := 0
+var _visit_wait := 0.0
+var _quiet := 0.0
 
 
 ## Coroutine. `camps` are the places of the three outposts.
@@ -33,18 +39,20 @@ func populate(start: Vector3, camps: Array[Vector3]) -> void:
 		await Pace.breathe()
 		if Net.is_client():
 			continue
-		var team: Array = CAMP_TEAMS[i % CAMP_TEAMS.size()].duplicate()
+		var team: Array = teams[i % teams.size()].duplicate()
 		for extra in roundi((amount - 1.0) * 3.0):
 			team.append("soldier")
 		for kind: String in team:
 			var enemy := spawn(kind, free_spot(camps[i], 3.0, 8.0))
 			enemy.home = camps[i]
+			enemy.camp = i
+			enemy.roam = 15.0
 			enemy.key_holder = kind == "leader"
 			await Pace.breathe()
 	if Net.is_client():
 		return
-	for i in roundi(3 * amount):
-		_spawn_patrol()
+	for i in roundi(walkers * amount):
+		_spawn_walker()
 		await Pace.breathe()
 
 
@@ -52,6 +60,7 @@ func _build_camp(at: Vector3, index: int) -> void:
 	for i in 2:
 		var spot := free_spot(at + Vector3.FORWARD.rotated(Vector3.UP, index + i * 2.4) * 4.6, 0.0, 1.0, world._rng)
 		var to := at - spot
+		tents.append(Transform3D(Basis(Vector3.UP, atan2(-to.x, -to.z)), spot))
 		world.scenery("tent", spot, atan2(-to.x, -to.z), Vector3(2.2, 1.3, 2.4), Vector3(0.0, 0.65, 0.0))
 	for i in 3:
 		var angle := index * 1.3 + i * TAU / 3.0 + 1.0
@@ -61,12 +70,17 @@ func _build_camp(at: Vector3, index: int) -> void:
 	fire.fuel = INF
 
 
-func _spawn_patrol() -> void:
-	var at := _far_spot(58.0)
-	for kind: String in ["soldier", "scout"]:
-		var enemy := spawn(kind, free_spot(at, 0.5, 3.0))
-		enemy.home = at
-		enemy.roam = 26.0
+## Somebody who looks for food, alone.
+func _spawn_walker() -> void:
+	var at := _far_spot(50.0)
+	for attempt in 8:                      # not two at one place
+		if not enemies.any(func(e: Enemy) -> bool: return e.home.distance_to(at) < 34.0):
+			break
+		at = _far_spot(50.0)
+	var enemy := spawn(["scout", "scout", "soldier"].pick_random(), at)
+	enemy.home = at
+	enemy.roam = 24.0
+	enemy.is_walker = true
 
 
 func spawn(kind: String, at: Vector3) -> Enemy:
@@ -93,7 +107,7 @@ func puppet(nid: int, kind: String, at: Vector3) -> Enemy:
 	return enemy
 
 
-## Enemies that know where the player is and come from the dark.
+## Enemies that know where the player is: only the noise of the gate brings them.
 func raid(kinds: Array, around: Vector3, distance: float) -> Array[Enemy]:
 	var made: Array[Enemy] = []
 	var angle := randf() * TAU
@@ -118,39 +132,83 @@ func alive() -> int:
 func on_night() -> void:
 	if Net.is_client():
 		return
-	_raids_left = 3
-	_raid_wait = 12.0
+	_visits_left = 3
+	_visit_wait = 25.0
 
 
 func on_morning() -> void:
 	if Net.is_client():
 		return
-	_raids_left = 0
+	_visits_left = 0
 	for enemy in enemies.duplicate():
 		var player := nearest_survivor(enemy.global_position)
-		if enemy.is_hunter and not enemy.is_dead() and (player == null or player.body.global_position.distance_to(enemy.global_position) > 45.0):
+		if (enemy.is_hunter or enemy.is_visitor) and not enemy.is_dead() and (player == null or player.body.global_position.distance_to(enemy.global_position) > 45.0):
 			remove(enemy)
 
 
 func _physics_process(delta: float) -> void:
-	if _raids_left > 0:
-		_raid_wait -= delta
-		if _raid_wait <= 0.0:
-			_raids_left -= 1
-			_raid_wait = 55.0
+	_quiet -= delta
+	if _visits_left > 0:                   # at night one or two walk past, and may see you or not
+		_visit_wait -= delta
+		if _visit_wait <= 0.0:
+			_visits_left -= 1
+			_visit_wait = 55.0
 			var awake: Array = world.wildlife.survivors().filter(func(s: Survivor) -> bool: return s.world == world and not s.vitals.is_down)
 			var player: Survivor = awake.pick_random() if not awake.is_empty() else null
 			if player:
-				var team: Array = [["scout", "scout"], ["soldier", "raider"], ["soldier", "scout", "raider"]][2 - _raids_left]
-				for extra in roundi((amount - 1.0) * 3.0):
-					team.append("scout")
-				raid(team, player.body.global_position, 58.0)
+				_visit([["scout"], ["soldier"], ["scout", "raider"]][2 - _visits_left], player.body.global_position)
 	# only animate what is near enough to be seen
 	var camera := get_viewport().get_camera_3d()
 	var zoom := 75.0 / maxf(camera.fov, 5.0) if camera else 1.0          # a scope looks further
 	if camera and Engine.get_physics_frames() % 15 == 0:
 		for enemy in enemies:
 			enemy.visual.set_active(enemy.global_position.distance_to(camera.global_position) < (20.0 + Enemy.DRAW_RANGE * 0.5 * world.sight()) * maxf(1.0, zoom))
+
+
+func _visit(kinds: Array, around: Vector3) -> void:
+	var from := around + Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU) * 55.0
+	from = free_spot(from.clamp(Vector3(-116, 0, -116), Vector3(116, 0, 116)), 0.0, 8.0)
+	for kind: String in kinds:
+		if alive() >= MAX_ALIVE:
+			return
+		var enemy := spawn(kind, free_spot(from, 1.0, 3.0))
+		enemy.is_visitor = true
+		enemy.home = free_spot(around, 12.0, 22.0)
+		enemy.roam = 16.0
+
+
+## Everybody who is after a player or on the way to look.
+func engaged() -> Array[Enemy]:
+	return enemies.filter(func(e: Enemy) -> bool: return e.state == Enemy.State.FIGHT or e.state == Enemy.State.SEARCH)
+
+
+## May `enemy` go after a player? With `must` (it was shot, or it is the
+## commander) somebody else steps back when there are enough.
+func make_room(enemy: Enemy, must := false) -> bool:
+	var others := engaged()
+	others.erase(enemy)
+	if others.size() < fighters:
+		return true
+	if not must:
+		return false
+	var back: Enemy = null
+	for other in others:
+		if other.kind != "commander" and (back == null or _priority(other) < _priority(back)):
+			back = other
+	if back == null:
+		return false
+	back.step_back()
+	return true
+
+
+## Those who do not see anybody step back first, then those far away.
+func _priority(enemy: Enemy) -> float:
+	var player := nearest_survivor(enemy.global_position)
+	return (0.0 if enemy._sees else -1000.0) - (player.body.global_position.distance_to(enemy.global_position) if player else 0.0)
+
+
+func is_tent_free(place: Vector3, asking: Enemy) -> bool:
+	return not enemies.any(func(e: Enemy) -> bool: return e != asking and not e.is_dead() and e.job_at.distance_to(place) < 1.0)
 
 
 func remove(enemy: Enemy) -> void:
@@ -170,13 +228,14 @@ func on_killed(enemy: Enemy) -> void:
 	if enemy.key_holder:
 		world.drop("gate_key", 1, at + Vector3(0.0, 0, 0.8), true)
 	kills += 1
+	_quiet = QUIET_AFTER_KILL
 	killed.emit(enemy)
 	var ref := enemy.get_instance_id()       # the stage may remove it earlier
 	world.later(30.0, func() -> void:
 		if is_instance_id_valid(ref):
 			remove(instance_from_id(ref) as Enemy))
-	if enemy.roam > 20.0 and not enemy.is_hunter and enemy.kind == "soldier":
-		world.later(RESPAWN_PATROL, _spawn_patrol)
+	if enemy.is_walker:
+		world.later(RESPAWN_WALKER, _spawn_walker)
 
 
 # --- Shared senses -----------------------------------------------------------------------------
@@ -209,16 +268,25 @@ func first_wall(from: Vector3, to: Vector3) -> Dictionary:
 
 
 func call_for_help(by: Enemy, about: Vector3) -> void:
-	for enemy in enemies:
-		if enemy != by and enemy.global_position.distance_to(by.global_position) < 26.0:
-			enemy.hear(about)
+	_send_one(by.global_position, 24.0, about)
 
 
-## A shot or another loud noise: everyone in earshot comes to look.
+## A shot or another loud noise: the nearest one in earshot comes to look.
 func loud_noise(at: Vector3, reach: float) -> void:
+	if _quiet <= 0.0:
+		_send_one(at, reach * lerpf(0.5, 1.0, eyes) * (1.0 - 0.35 * world.rain()), at + Vector3(randf_range(-6.0, 6.0), 0.0, randf_range(-6.0, 6.0)))
+
+
+## One of those who have nothing to do with the players yet, if there is room.
+func _send_one(from: Vector3, reach: float, look_at_: Vector3) -> void:
+	var best: Enemy = null
 	for enemy in enemies:
-		if enemy.global_position.distance_to(at) < reach * (1.0 - 0.35 * world.rain()):
-			enemy.hear(at + Vector3(randf_range(-6.0, 6.0), 0.0, randf_range(-6.0, 6.0)))
+		var distance := enemy.global_position.distance_to(from)
+		if enemy.state == Enemy.State.PATROL and distance < reach:
+			reach = distance
+			best = enemy
+	if best:
+		best.hear(look_at_)
 
 
 func is_anyone_fighting() -> bool:

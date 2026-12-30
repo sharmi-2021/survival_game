@@ -130,6 +130,10 @@ func build(progress: Callable) -> void:
 	cycle.morning_came.connect(world.enemies.on_morning)
 	world.enemies.amount = float(info["enemies"]) * (1.0 + 0.25 * maxi(0, Net.players.size() - 1))
 	world.enemies.skill = info["skill"]
+	world.enemies.eyes = info["eyes"]
+	world.enemies.fighters = int(info["fighters"]) + maxi(0, Net.players.size() - 1) / 2
+	world.enemies.walkers = info["walkers"]
+	world.enemies.teams = info["teams"]
 	await world.populate(spawn, camp_at, outposts, gate_at)
 
 	progress.call(0.96, "Waking up")
