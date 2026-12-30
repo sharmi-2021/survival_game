@@ -32,6 +32,10 @@ To put it online, upload the contents of `build/web` to any static host with HTT
 
 The game is on GitHub Pages: https://sharmi-2021.github.io/survival_game/. After a new browser build, run `tools/deploy_pages.sh`. It replaces the `gh-pages` branch, and GitHub updates the page about a minute later.
 
+## Download page
+
+Vercel serves the `site` folder of `main`: a page with the Android app. For a new version, copy `build/android/100days.apk` to `site/` and change the version on `site/index.html`.
+
 ## Android build
 
 1. Install JDK 17 and Android Studio. In Android Studio's SDK Manager install platform 36, build-tools 36.1.0 and platform-tools.
