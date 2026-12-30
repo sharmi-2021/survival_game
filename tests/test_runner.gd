@@ -18,7 +18,7 @@ func _ready() -> void:
 	_test_world()
 	var only := OS.get_cmdline_user_args()
 	for test: String in ["walk_and_run", "jump", "tree_blocks", "steep_rock", "wading", "camera", "touch", "pause", "fall_recovery",
-			"inventory", "vitals", "gathering", "chest", "crafting", "placing", "water", "melee", "chopping", "bow", "rifle", "carcass", "fishing", "herd", "wolf", "bag_screen", "collapse"]:
+			"inventory", "vitals", "gathering", "chest", "crafting", "placing", "water", "melee", "chopping", "bow", "rifle", "auto_gun", "scope", "equipment", "loot", "quick_buttons", "touch_shooter", "carcass", "fishing", "herd", "wolf", "bag_screen", "collapse"]:
 		if only.is_empty() or test in only:
 			await call("_test_" + test)
 	print("\n%d passed, %d failed" % [_passed, _failed])
@@ -365,6 +365,12 @@ func _survivor() -> Survivor:
 func _reset_survivor() -> Survivor:
 	var s := _survivor()
 	s.hold("")
+	for place: String in s.worn.keys():
+		s.worn.erase(place)
+		s._apply_worn(place)
+	s.mags.clear()
+	s.crafting = {}
+	s._cook_all = false
 	s.inventory.from_array([])
 	s.vitals.is_down = false
 	s.vitals.lives = 3
@@ -489,7 +495,7 @@ func _test_chest() -> void:
 		dry = dry and _stage.terrain.shore_distance(chest.position.x, chest.position.z) > 0.5
 	check(dry, "all of them on dry land")
 	var rifle_chest := world.chests[2]
-	check(rifle_chest.content.count("rifle") == 1, "the ranger's chest holds the rifle, %d m from the start" % int(rifle_chest.position.distance_to(_stage.spawn_point())))
+	check(rifle_chest.content.count("sniper") == 1, "the ranger's chest holds the sniper rifle, %d m from the start" % int(rifle_chest.position.distance_to(_stage.spawn_point())))
 	var hud: GameHud = _stage.get_node("Hud")
 	var thing := _nearest_thing("ranger")
 	await _walk_to(thing)
@@ -497,8 +503,9 @@ func _test_chest() -> void:
 	check(hud._bag != null and hud._bag.chest == rifle_chest, "E opens it")
 	hud._bag.take_all()
 	await ticks(3)
-	check(s.inventory.count("rifle") == 1 and s.inventory.count("cartridge") == 12 and rifle_chest.content.is_empty(), "take everything moves it to the bag")
-	check(s.belt.has("rifle"), "the rifle lands on the belt")
+	check(s.inventory.count("sniper") == 1 and s.inventory.count("cartridge") == 20 and rifle_chest.content.is_empty(), "take everything moves it to the bag")
+	check(s.belt.has("sniper") and s.held == "sniper", "the sniper rifle lands on the belt and in the hand")
+	check(s.worn.get("body", "") == "vest", "the vest is put on")
 	hud.close_bag()
 
 
@@ -660,6 +667,8 @@ func _test_rifle() -> void:
 	await ticks(30)
 	check(s.done_events.get("shot", 0) == s.done_events.get("shot", 0) and s.combat.aim < 0.5, "no shot without cartridges")
 	s.inventory.add("cartridge", 3)
+	await ticks(160)
+	check(s.combat.loaded() == 3, "cartridges go into the empty rifle by themselves")
 	var deer := await _animal_ahead("deer", 30.0)
 	var other := _stage.world.wildlife.spawn("deer", _stage.spawn_point() + Vector3(20, 0, 20), 901)
 	_action("aim", true)
@@ -674,17 +683,205 @@ func _test_rifle() -> void:
 	await ticks(3)
 	_action("attack", false)
 	await ticks(5)
-	check(s.inventory.count("cartridge") == 2, "a shot uses one cartridge")
+	check(s.combat.loaded() == 2, "a shot uses one cartridge")
 	check(deer.is_dead(), "one good shot brings the deer down at 30 m")
 	check(other.state == Animal.State.FLEE, "the noise scares other animals")
 	_action("attack", true)
 	await ticks(2)
 	_action("attack", false)
 	await ticks(10)
-	check(s.inventory.count("cartridge") == 2, "the bolt needs time between shots")
+	check(s.combat.loaded() == 2, "the bolt needs time between shots")
 	_action("aim", false)
 	await ticks(90)
 	_stage.world.wildlife._remove(other)
+
+
+func _look_at(point: Vector3) -> void:
+	var rig := _stage.player.camera_rig
+	var to := (point - rig.camera.global_position).normalized()
+	rig.yaw = atan2(-to.x, -to.z)
+	rig.pitch = asin(to.y)
+
+
+func _test_auto_gun() -> void:
+	print("Automatic guns")
+	var s := _reset_survivor()
+	s.collect("assault_rifle", 1)
+	s.inventory.add("medium_ammo", 40)
+	check(s.held == "assault_rifle" and s.combat.loaded() == 30, "a new gun is taken in the hand with a full magazine")
+	await settle(_stage.spawn_point(), _stage.spawn_point() + Vector3(0, 0, -20))
+	_action("attack", true)
+	await ticks(75)
+	var fired := 30 - s.combat.loaded()
+	check(fired >= 7 and fired <= 11, "holding the trigger keeps firing (%d shots in 1.25 s)" % fired)
+	await ticks(190)
+	_action("attack", false)
+	check(s.done_events.get("shot", 0) >= 30 and s.combat.reload_left > 0.0, "an empty magazine starts a reload")
+	await ticks(130)
+	check(s.combat.loaded() + s.inventory.count("medium_ammo") <= 40 and s.combat.loaded() >= 25, "reloading takes the ammo from the bag (%d loaded, %d left)" % [s.combat.loaded(), s.inventory.count("medium_ammo")])
+	for id: String in ["pistol", "revolver", "smg", "shotgun", "machine_gun"]:
+		_reset_survivor()
+		s.collect(id, 1)
+		var before := s.combat.loaded()
+		_action("attack", true)
+		await ticks(2)
+		_action("attack", false)
+		await ticks(30)
+		check(before == int(ItemDb.ITEMS[id]["mag"]) and before - s.combat.loaded() >= 1, "%s shoots" % id)
+
+
+func _test_scope() -> void:
+	print("Scope")
+	var s := _reset_survivor()
+	s.collect("sniper", 1)
+	var deer := await _animal_ahead("deer", 70.0)
+	_action("aim", true)
+	await ticks(60)
+	var rig := s.body.camera_rig
+	check(s.combat.is_scoped() and rig.camera.fov < 16.0 and not s.body.visual.visible, "aiming looks through the scope")
+	_look_at(deer.global_position + Vector3.UP * 0.95)
+	await ticks(3)
+	_look_at(deer.global_position + Vector3.UP * 0.95)
+	_action("attack", true)
+	await ticks(3)
+	_action("attack", false)
+	await ticks(5)
+	check(deer.is_dead(), "one shot brings the deer down at 70 m")
+	_action("aim", false)
+	await ticks(40)
+	check(not s.combat.is_scoped() and s.body.visual.visible, "letting go leaves the scope")
+
+
+func _test_equipment() -> void:
+	print("Equipment")
+	var s := _reset_survivor()
+	s.take_hit(20.0, "a test", Vector3.ZERO)
+	var bare := 100.0 - s.vitals.health
+	s.vitals.health = 100.0
+	s.collect("helmet", 1)
+	s.collect("vest", 1)
+	s.take_hit(20.0, "a test", Vector3.ZERO)
+	var armored := 100.0 - s.vitals.health
+	check(is_equal_approx(bare, 20.0) and absf(armored - 20.0 * 0.82 * 0.66) < 0.05, "helmet and vest soften a hit (%.1f instead of %.1f)" % [armored, bare])
+	s.collect("big_pack", 1)
+	check(s.inventory.max_slots == 36 and s.inventory.max_weight == 50.0, "the large backpack gives more room")
+	s.inventory.add("stone", 80)
+	check(not s.take_off("back"), "a full backpack can't be taken off")
+	s.inventory.remove("stone", 80)
+	check(s.take_off("back") and s.inventory.max_slots == 24 and s.inventory.count("big_pack") == 1, "an empty one can")
+	s.wear("big_pack")
+	check(s.worn.size() == 3 and s.inventory.count("big_pack") == 0, "and put on again from the bag")
+
+
+func _test_loot() -> void:
+	print("Loot")
+	var world := _stage.world
+	var kinds: Dictionary[String, int] = {}
+	var wet := 0
+	for thing in world._loot:
+		kinds[thing.item] = kinds.get(thing.item, 0) + 1
+		if _stage.terrain.shore_distance(thing.position.x, thing.position.z) < 0.5:
+			wet += 1
+	check(world._loot.size() > 70 and wet == 0, "%d guns and supplies lie on dry ground" % world._loot.size())
+	var guns := 0
+	for id: String in kinds:
+		guns += kinds[id] if ItemDb.is_gun(id) else 0
+	check(guns >= 12 and world.loot_near(_stage.spawn_point(), 36.0).size() >= 6, "%d guns, some of them near the start" % guns)
+	var s := _reset_survivor()
+	world.drop("light_ammo", 20, _stage.spawn_point() + Vector3(0.5, 0, 0))
+	await settle(_stage.spawn_point(), _stage.spawn_point() + Vector3(0, 0, -20))
+	check(s.inventory.count("light_ammo") == 20, "ammo is picked up by walking over it")
+
+
+func _test_quick_buttons() -> void:
+	print("Quick buttons")
+	var s := _reset_survivor()
+	await settle(_stage.spawn_point(), _stage.spawn_point() + Vector3(0, 0, -20))
+	s.vitals.hunger = 50.0
+	s.vitals.health = 60.0
+	s.vitals.thirst = 40.0
+	for id: String in ["raw_meat", "berries", "cooked_meat", "bandage", "medkit", "flask_river", "energy_drink"]:
+		s.inventory.add(id, 1)
+	_action("quick_eat", true)
+	_action("quick_eat", false)
+	await ticks(2)
+	check(s.inventory.count("cooked_meat") == 0 and s.inventory.count("raw_meat") == 1 and s.vitals.hunger > 90.0, "eat takes the meal that fits, never raw meat")
+	s.quick("health")
+	check(s.vitals.health > 95.0 and s.inventory.count("medkit") == 1 and s.inventory.count("bandage") == 0, "heal uses the bandage before the medical kit")
+	s.quick("thirst")
+	check(s.inventory.count("energy_drink") == 0 and s.inventory.count("flask_river") == 1, "drink never takes dirty water")
+	s.quick("cook")
+	check(s.crafting.is_empty(), "no fire without wood and stones")
+	s.inventory.add("wood", 4)
+	s.inventory.add("stone", 4)
+	s.inventory.add("raw_meat", 1)
+	s.quick("cook")
+	await ticks(130)
+	check(_stage.world.fire_distance(s.body.global_position) < 3.0, "one tap makes and places a campfire")
+	await ticks(60 * 10)
+	check(s.inventory.count("cooked_meat") == 2 and s.inventory.count("flask_clean") == 1, "and cooks everything that is raw")
+
+
+func _test_touch_shooter() -> void:
+	print("Shooting with touch")
+	var s := _reset_survivor()
+	GameSettings.touch_mode = GameSettings.TouchMode.ON
+	GameSettings.changed.emit()
+	var hud: GameHud = _stage.get_node("Hud")
+	var pads: TouchControls = hud._touch
+	var to_screen := pads.get_viewport().get_final_transform()
+	s.collect("smg", 1)
+	await settle(_stage.spawn_point(), _stage.spawn_point() + Vector3(0, 0, -20))
+	var rects := pads.button_rects()
+	var names := rects.keys()
+	var overlap := ""
+	var buttons: Array = names.map(func(n: String) -> Array: return [n, rects[n]])
+	for button in hud._survival._belt_buttons + (hud._survival._quick_buttons as Array):
+		buttons.append(["belt", (button as Button).get_global_rect()])
+	for i in buttons.size():
+		for k in range(i + 1, buttons.size()):
+			var a: Rect2 = buttons[i][1]
+			var b: Rect2 = buttons[k][1]
+			if not (buttons[i][0] == "belt" and buttons[k][0] == "belt") and a.grow(-5).intersects(b.grow(-5)):
+				overlap += "%s-%s " % [buttons[i][0], buttons[k][0]]
+	check(overlap == "", "no buttons overlap at %d x %d %s" % [pads.size.x, pads.size.y, overlap])
+	_touch(0, to_screen * pads.stick_home(), true)
+	_touch(1, to_screen * (rects["attack"] as Rect2).get_center(), true)
+	await ticks(50)
+	check(s.combat.loaded() < 27, "the fire button shoots while another finger is on the joystick")
+	_touch(1, Vector2.ZERO, false)
+	_touch(2, to_screen * (rects["attack_left"] as Rect2).get_center(), true)
+	var before := s.combat.loaded()
+	await ticks(30)
+	check(s.combat.loaded() < before, "so does the one on the left")
+	_touch(2, Vector2.ZERO, false)
+	_touch(1, to_screen * (rects["aim"] as Rect2).get_center(), true)
+	_touch(1, Vector2.ZERO, false)
+	await ticks(40)
+	check(s.combat.ads > 0.9, "a tap on aim looks along the sights")
+	s.inventory.add("light_ammo", 60)
+	_touch(1, to_screen * (rects["reload"] as Rect2).get_center(), true)
+	_touch(1, Vector2.ZERO, false)
+	await ticks(130)
+	check(s.combat.loaded() == 30, "reload fills the magazine")
+	s.vitals.hunger = 50.0
+	s.inventory.add("canned_food", 1)
+	_touch(1, hud._survival._quick_buttons[0].get_global_rect().get_center() * to_screen.get_scale() , true)
+	_touch(1, Vector2.ZERO, false)
+	await ticks(3)
+	check(s.vitals.hunger > 80.0, "the eat button works with a second finger")
+	_stage.world.drop("helmet", 1, s.body.global_position + Vector3(0.8, 0, 0))
+	await ticks(20)
+	var row: PickupRow = hud._survival._pickups.get_child(0)
+	check(row.visible and row._thing.item == "helmet", "things close by appear in the pick-up list")
+	_touch(1, row.get_global_rect().get_center() * to_screen.get_scale(), true)
+	_touch(1, Vector2.ZERO, false)
+	await ticks(3)
+	check(s.worn.get("head", "") == "helmet", "a tap takes them")
+	_touch(0, Vector2.ZERO, false)
+	s.body.input.aim_held = false
+	GameSettings.touch_mode = GameSettings.TouchMode.AUTO
+	GameSettings.changed.emit()
 
 
 func _test_carcass() -> void:

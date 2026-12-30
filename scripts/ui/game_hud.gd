@@ -48,7 +48,7 @@ func _ready() -> void:
 	_overlay.add_child(_compass)
 
 	_fps = UiKit.label("", 16, UiKit.BONE)
-	_fps.position = Vector2(300, 20)
+	_fps.position = Vector2(182, 142)
 	_fps.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	_overlay.add_child(_fps)
 
@@ -56,8 +56,8 @@ func _ready() -> void:
 	_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_hint.offset_bottom = -98
-	_hint.offset_top = -98
+	_hint.offset_bottom = -186
+	_hint.offset_top = -186
 	_hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	_overlay.add_child(_hint)
 
@@ -74,6 +74,7 @@ func _refresh() -> void:
 
 func _on_stage_built() -> void:
 	_touch.player = stage.player
+	_touch.hud = _survival
 	var survivor := stage.player.survivor
 	_survival.follow(survivor)
 	survivor.open_requested.connect(open_bag)
@@ -83,7 +84,7 @@ func _on_stage_built() -> void:
 	if not GameSettings.use_touch_controls():
 		if not OS.has_feature("web"):
 			_capture_mouse()
-		_hint.text = "Click to look   ·   WASD move   ·   Shift run   ·   E take   ·   Left mouse use item   ·   Right mouse aim   ·   Tab bag   ·   1-6 belt"
+		_hint.text = "Click to look   ·   WASD move   ·   Shift run   ·   Left mouse shoot   ·   Right mouse aim   ·   R reload   ·   E take   ·   Tab bag"
 	else:
 		_hint.text = ""
 	_show_title()

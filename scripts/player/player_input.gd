@@ -7,6 +7,9 @@ extends Node
 
 signal belt_pressed(slot: int)
 signal belt_step(step: int)
+signal quick_pressed(what: String)     ## "reload", "hunger", "thirst", "health" or "cook"
+
+const QUICK := {&"reload": "reload", &"quick_eat": "hunger", &"quick_drink": "thirst", &"quick_heal": "health", &"quick_cook": "cook"}
 
 var move := Vector2.ZERO       ## x = right, y = back. Length 0..1.
 var run := false
@@ -46,6 +49,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"belt_next"):
 		belt_step.emit(1)
 	else:
+		for action: StringName in QUICK:
+			if event.is_action_pressed(action):
+				quick_pressed.emit(QUICK[action])
 		for slot in Survivor.BELT_SLOTS:
 			if event.is_action_pressed("belt_%d" % (slot + 1)):
 				belt_pressed.emit(slot)

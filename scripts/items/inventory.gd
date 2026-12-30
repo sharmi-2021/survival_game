@@ -4,12 +4,15 @@ extends RefCounted
 
 signal changed
 
-var max_slots := 24
-var max_weight := 30.0
+const BAG_SLOTS := 24
+const BAG_WEIGHT := 30.0
+
+var max_slots := BAG_SLOTS
+var max_weight := BAG_WEIGHT
 var slots: Array[Dictionary] = []      ## Each is {"id": String, "count": int}.
 
 
-func _init(slot_limit := 24, weight_limit := 30.0) -> void:
+func _init(slot_limit := BAG_SLOTS, weight_limit := BAG_WEIGHT) -> void:
 	max_slots = slot_limit
 	max_weight = weight_limit
 

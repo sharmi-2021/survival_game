@@ -2,7 +2,7 @@ extends Node
 ## Saves pictures of the survival features: weapons in the hand, animals, screens.
 ##   godot --fixed-fps 60 --path . res://tools/capture_survival.tscn -- <folder> [shot,shot,...] [quality 0-2] [touch]
 
-const ALL := "hud,spear,axe,chop,rifle,rifle_side,bow,bow_side,torch,eat,deer,boar,wolf,rabbit,fire,camp,berries,bag,craft,chest,down"
+const ALL := "pistol,pistol_side,smg_side,shotgun_side,assault_rifle,assault_rifle_side,machine_gun_side,sniper_side,scope,worn,loot,reload,hud,spear,axe,chop,rifle,rifle_side,bow,bow_side,torch,eat,deer,boar,wolf,rabbit,fire,camp,berries,bag,craft,chest,down"
 
 var stage: ForestStage
 var s: Survivor
@@ -25,9 +25,12 @@ func _ready() -> void:
 	await stage.build(func(_v: float, _t: String) -> void: pass)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	s = stage.player.survivor
-	for id: String in ["spear", "stone_axe", "bow", "rifle", "torch", "stone_knife"]:
+	s.inventory.max_weight = 90.0
+	for id: String in ["spear", "stone_axe", "bow", "rifle", "assault_rifle", "shotgun", "smg", "revolver", "machine_gun", "sniper", "big_pack", "torch", "helmet", "vest"]:
 		s.collect(id, 1)
-	for entry: Array in [["arrow", 12], ["cartridge", 9], ["wood", 8], ["stone", 5], ["leaves", 14], ["berries", 6], ["apple", 3], ["raw_meat", 2], ["cooked_meat", 1], ["flask_river", 1], ["herb", 3]]:
+	s.inventory.max_weight = 90.0
+	s.inventory.max_slots = 40
+	for entry: Array in [["arrow", 12], ["cartridge", 9], ["medium_ammo", 90], ["shell", 20], ["medkit", 1], ["wood", 8], ["stone", 5], ["leaves", 14], ["berries", 6], ["apple", 3], ["raw_meat", 2], ["cooked_meat", 1], ["flask_river", 1], ["herb", 3]]:
 		s.inventory.add(entry[0], entry[1])
 	await _wait(400)
 	for shot in wanted:
@@ -69,8 +72,32 @@ func _shoot(folder: String, shot: String) -> void:
 			player.visual.play_action("chop")
 			await _wait(20)
 			_view(1.1, -0.08, 2.4)
-		"rifle", "bow", "rifle_side", "bow_side":
-			s.hold(shot.get_slice("_", 0))
+		"reload":
+			s.hold("assault_rifle")
+			s.mags["assault_rifle"] = 3
+			_view(1.2, -0.05, 2.2)
+			await _wait(5)
+			s.combat.reload()
+			await _wait(26)
+		"worn":
+			_view(2.5, -0.05, 2.2)
+			await _wait(20)
+		"loot":
+			player.teleport(stage.world.ground(stage.world._loot[0].position + Vector3(0.6, 0, 1.6)) + Vector3.UP * 0.1, stage.world._loot[0].position)
+			_view(0.0, -0.35, 2.6)
+			await _wait(40)
+		"scope":
+			s.hold("sniper")
+			animal = stage.world.wildlife.spawn("deer", at + Vector3(2, 0, -48), 990)
+			animal._think = 99.0
+			player.input.aim_held = true
+			await _wait(50)
+			var to := (animal.global_position + Vector3.UP * 0.9 - player.camera_rig.camera.global_position).normalized()
+			player.camera_rig.yaw = atan2(-to.x, -to.z)
+			player.camera_rig.pitch = asin(to.y)
+			await _wait(20)
+		"rifle", "bow", "rifle_side", "bow_side", "pistol", "pistol_side", "smg_side", "shotgun_side", "assault_rifle", "assault_rifle_side", "machine_gun_side", "sniper_side":
+			s.hold(shot.trim_suffix("_side"))
 			player.input.aim_held = true
 			if shot.begins_with("bow"):
 				player.input.attack_held = true

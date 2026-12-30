@@ -139,6 +139,7 @@ func _spawn_player() -> void:
 	player.terrain = terrain
 	players.add_child(player)
 	player.survivor.world = world
+	player.survivor.take_start_kit()
 	respawn()
 
 

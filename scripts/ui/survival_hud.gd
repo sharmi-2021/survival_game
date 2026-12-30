@@ -1,10 +1,18 @@
 class_name SurvivalHud
 extends Control
-## Bars, hearts, belt, crosshair, prompts, messages and the current goal.
+## Small map, hearts and bars, belt, quick buttons, pick-up list, crosshair,
+## prompts, messages and the current goal.
 
-const BAR := Vector2(168, 9)
 const SLOT := 60.0
+const TOUCH_SLOT := 50.0
+const GAP := 5
+const STRIP := Vector2(400, 42)       ## Health and needs, above the belt.
 const MARKER_RANGE := 12.0
+const LOOT_MARKER_RANGE := 40.0
+const ANIMAL_LABEL_RANGE := 70.0
+const PICKUP_RANGE := 2.6
+const PICKUP_ROWS := 4
+const QUICK: Array[Array] = [["hunger", "G", "canned_food", "Eat"], ["thirst", "H", "flask_clean", "Drink"], ["health", "X", "medkit", "Heal"], ["cook", "C", "campfire", "Cook"]]
 
 var stage: ForestStage
 var goals := Goals.new()
@@ -12,12 +20,15 @@ var goals := Goals.new()
 var _survivor: Survivor
 var _belt := HBoxContainer.new()
 var _belt_buttons: Array[Button] = []
+var _quick_buttons: Array[ItemButton] = []
+var _pickups := VBoxContainer.new()
+var _pickup_things: Array[Interactable] = []
+var _map := Minimap.new()
 var _prompt := UiKit.label("", 21)
 var _goal := UiKit.label("", 18)
 var _messages := VBoxContainer.new()
 var _bars := Control.new()
 var _center := Control.new()
-var _was_busy := false
 var _hurt := 0.0
 var _hit_mark := 0.0
 var _shown: Array = []
@@ -35,9 +46,11 @@ func _ready() -> void:
 	_bars.draw.connect(_draw_bars)
 	_center.draw.connect(_draw_center)
 
-	_goal.position = Vector2(24, 128)
+	_map.position = Vector2(24, 18)
+	add_child(_map)
+	_goal.position = Vector2(182, 18)
 	_goal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_goal.custom_minimum_size.x = 285
+	_goal.custom_minimum_size.x = 176
 	_shade(_goal)
 	add_child(_goal)
 
@@ -46,7 +59,7 @@ func _ready() -> void:
 	_belt.grow_vertical = GROW_DIRECTION_BEGIN
 	_belt.offset_top = -20
 	_belt.offset_bottom = -20
-	_belt.add_theme_constant_override("separation", 5)
+	_belt.add_theme_constant_override("separation", GAP)
 	_belt.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_belt)
 	for i in Survivor.BELT_SLOTS:
@@ -56,6 +69,31 @@ func _ready() -> void:
 		slot.pressed.connect(func() -> void: _survivor.select_belt(i))
 		_belt.add_child(slot)
 		_belt_buttons.append(slot)
+	var space := Control.new()
+	space.custom_minimum_size.x = 6
+	_belt.add_child(space)
+	for entry in QUICK:
+		var button := ItemButton.new()
+		button.focus_mode = FOCUS_NONE
+		button.is_quick = true
+		button.caption = entry[3]
+		button.pressed.connect(func() -> void: _survivor.quick(entry[0]))
+		_belt.add_child(button)
+		_quick_buttons.append(button)
+
+	_pickups.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
+	_pickups.grow_horizontal = GROW_DIRECTION_BEGIN
+	_pickups.offset_right = -30
+	_pickups.offset_left = -30
+	_pickups.offset_top = 96
+	_pickups.add_theme_constant_override("separation", 4)
+	_pickups.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(_pickups)
+	for i in PICKUP_ROWS:
+		var row := PickupRow.new()
+		row.hide()
+		row.pressed.connect(func() -> void: _take(i))
+		_pickups.add_child(row)
 
 	_prompt.set_anchors_and_offsets_preset(PRESET_CENTER)
 	_prompt.grow_horizontal = GROW_DIRECTION_BOTH
@@ -64,13 +102,9 @@ func _ready() -> void:
 	_shade(_prompt)
 	add_child(_prompt)
 
-	_messages.set_anchors_and_offsets_preset(PRESET_CENTER_RIGHT)
-	_messages.grow_horizontal = GROW_DIRECTION_BEGIN
-	_messages.grow_vertical = GROW_DIRECTION_BOTH
-	_messages.offset_left = -26
-	_messages.offset_right = -26
-	_messages.offset_top = -70
-	_messages.offset_bottom = -70
+	_messages.set_anchors_and_offsets_preset(PRESET_CENTER_TOP)
+	_messages.grow_horizontal = GROW_DIRECTION_BOTH
+	_messages.offset_top = 66
 	_messages.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_messages)
 
@@ -94,8 +128,38 @@ func follow(survivor: Survivor) -> void:
 	goals.finished.connect(func(text: String) -> void:
 		message("Done: " + text, "")
 		survivor.world.play("level", survivor.body.global_position, -8.0))
+	survivor.inventory.changed.connect(_refresh_belt)
+	GameSettings.changed.connect(_apply_layout)
 	_refresh_goal()
+	_apply_layout()
+	_map.follow(survivor)
+
+
+## Fingers need the edges of the screen, so the belt is smaller on touch screens.
+func _apply_layout() -> void:
+	var touch := GameSettings.use_touch_controls()
+	for button: Button in _belt_buttons + (_quick_buttons as Array):
+		button.custom_minimum_size = Vector2.ONE * (TOUCH_SLOT if touch else SLOT)
+		# TouchControls presses these itself, because a browser only turns the
+		# first finger into a mouse and that one is on the joystick
+		button.mouse_filter = MOUSE_FILTER_IGNORE if touch else MOUSE_FILTER_STOP
+	for row: Button in _pickups.get_children():
+		row.mouse_filter = MOUSE_FILTER_IGNORE if touch else MOUSE_FILTER_STOP
+	var room := _belt.get_combined_minimum_size()
+	_belt.offset_left = -room.x * 0.5
+	_belt.offset_right = room.x * 0.5
+	_belt.offset_top = -20.0 - room.y
+	_belt.offset_bottom = -20.0
 	_refresh_belt()
+
+
+## Every button a finger can press here.
+func touch_buttons() -> Array[Button]:
+	var found: Array[Button] = []
+	for button: Button in _belt_buttons + (_quick_buttons as Array) + _pickups.get_children():
+		if button.is_visible_in_tree():
+			found.append(button)
+	return found
 
 
 func _refresh_goal() -> void:
@@ -108,11 +172,41 @@ func _refresh_belt() -> void:
 		var button := _belt_buttons[i] as ItemButton
 		button.show_item(id, _survivor.inventory.count(id) if id != "" else 0, "" if GameSettings.use_touch_controls() else str(i + 1))
 		button.is_chosen = id != "" and id == _survivor.held
+	for i in QUICK.size():
+		var what: String = QUICK[i][0]
+		var id := ("campfire" if _survivor.inventory.count("raw_meat") == 0 else "cooked_meat") if what == "cook" else _survivor.best_for(what)
+		var button := _quick_buttons[i]
+		button.show_item(id if id != "" else String(QUICK[i][2]), _survivor.inventory.count(id) if id != "" and what != "cook" else 0,
+			"" if GameSettings.use_touch_controls() else String(QUICK[i][1]))
+		button.modulate.a = 1.0 if id != "" else 0.45
+
+
+## Things within reach that can be taken with one tap.
+func _refresh_pickups() -> void:
+	_pickup_things.clear()
+	if GameSettings.use_touch_controls():
+		var at := _survivor.body.global_position
+		for thing in _near:
+			if thing.item != "" and thing.active and thing.position.distance_to(at) < PICKUP_RANGE:
+				_pickup_things.append(thing)
+		_pickup_things.sort_custom(func(a: Interactable, b: Interactable) -> bool:
+			return a.loot and not b.loot if a.loot != b.loot else a.position.distance_squared_to(at) < b.position.distance_squared_to(at))
+	for i in PICKUP_ROWS:
+		var row := _pickups.get_child(i) as PickupRow
+		row.visible = i < _pickup_things.size()
+		if row.visible:
+			row.show_thing(_pickup_things[i])
+
+
+func _take(index: int) -> void:
+	if index < _pickup_things.size() and _pickup_things[index].active:
+		_pickup_things[index].use.call(_survivor)
+		_near_wait = 0.0
 
 
 func message(text: String, item: String) -> void:
 	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_END
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.mouse_filter = MOUSE_FILTER_IGNORE
 	var label := UiKit.label(text, 19)
 	_shade(label)
@@ -125,7 +219,7 @@ func message(text: String, item: String) -> void:
 		picture.mouse_filter = MOUSE_FILTER_IGNORE
 		row.add_child(picture)
 	_messages.add_child(row)
-	if _messages.get_child_count() > 5:
+	if _messages.get_child_count() > 4:
 		_messages.get_child(0).queue_free()
 	var tween := row.create_tween()
 	tween.tween_property(row, "modulate:a", 0.0, 0.6).set_delay(2.8)
@@ -145,37 +239,63 @@ func _process(delta: float) -> void:
 	var v := _survivor.vitals
 	var combat := _survivor.combat
 	# only redraw when something visible changed
-	var now := [int(v.health), int(v.hunger), int(v.thirst), int(v.stamina), snappedf(v.temperature, 0.1), v.lives]
+	var now := [int(v.health), int(v.hunger), int(v.thirst), int(v.stamina), snappedf(v.temperature, 0.1), v.lives, combat.loaded(), combat.ammo(), _survivor.worn.hash(), size]
 	if now != _shown:
 		_shown = now
 		_bars.queue_redraw()
 	_near_wait -= delta
 	if _near_wait <= 0.0:
-		_near_wait = 0.25
+		_near_wait = 0.2
 		_near = _survivor.world.nearby(_survivor.body.global_position, MARKER_RANGE)
-	var busy := not _near.is_empty() or _hurt > 0.0 or _hit_mark > 0.0 or combat.is_ranged() or interactor.hold_time > 0.0 or not _survivor.crafting.is_empty()
-	if busy or _was_busy:
-		_center.queue_redraw()
-	_was_busy = busy
+		for thing in _survivor.world.loot_near(_survivor.body.global_position, LOOT_MARKER_RANGE):
+			if not thing in _near:
+				_near.append(thing)
+		_refresh_pickups()
+	_center.queue_redraw()
+	var place := goals.place()
+	_map.goal = place
+	_prompt.visible = not (GameSettings.use_touch_controls() and interactor.target and interactor.target.item != "")
 
 
 func _draw_bars() -> void:
 	var v := _survivor.vitals
 	var font := UiKit.body_font()
-	var at := Vector2(24, 20)
+	var slot := TOUCH_SLOT if GameSettings.use_touch_controls() else SLOT
+	var at := Vector2((size.x - STRIP.x) * 0.5, size.y - 20.0 - slot - STRIP.y - 8.0)
 	for i in maxi(Vitals.START_LIVES, v.lives):
-		_draw_heart(at + Vector2(11 + i * 28, 9), i < v.lives)
-	var cold := v.temperature < 36.0
-	var warmth := "%.1f °C" % v.temperature
-	_text(font, Vector2(at.x + 118, at.y + 16), warmth, 17, Color("7fc4ea") if cold else UiKit.BONE)
-	at.y += 34
-	for row: Array in [["Health", v.health, Color("c8453b")], ["Food", v.hunger, UiKit.EMBER], ["Water", v.thirst, Color("4d9fce")], ["Energy", v.stamina, Color("b9b38a")]]:
-		var low: bool = row[1] < 25.0
-		_text(font, at + Vector2(0, 11), row[0], 15, Color("ff8d7a") if low else UiKit.BONE)
-		var bar := Rect2(at + Vector2(56, 2), BAR)
-		_bars.draw_rect(bar.grow(1.0), Color(0, 0, 0, 0.45))
-		_bars.draw_rect(Rect2(bar.position, Vector2(BAR.x * clampf(row[1] / 100.0, 0.0, 1.0), BAR.y)), row[2])
-		at.y += 18
+		_draw_heart(at + Vector2(11 + i * 27, 9), i < v.lives)
+	var health := Rect2(at + Vector2(88, 2), Vector2(STRIP.x - 88, 15))
+	_bar(health, v.health, Color("c8453b") if v.health < 30.0 else Color("e8e2d2"))
+	var text := "%d" % ceili(v.health)
+	_bars.draw_string(font, health.position + Vector2(8, 12.5), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0, 0, 0, 0.85) if v.health >= 30.0 else UiKit.BONE)
+	var width := (STRIP.x - 12.0) / 3.0
+	for i in 3:
+		var row: Array = [["Food", v.hunger, UiKit.EMBER], ["Water", v.thirst, Color("4d9fce")], ["Energy", v.stamina, Color("b9b38a")]][i]
+		var x := at.x + i * (width + 6.0)
+		_text(font, Vector2(x, at.y + 35), row[0], 14, Color("ff8d7a") if row[1] < 25.0 else UiKit.BONE)
+		_bar(Rect2(x + 46, at.y + 25, width - 46, 10), row[1], row[2])
+	if v.temperature < 36.0:
+		_text(font, Vector2(182, 122), "Cold: %.1f °C. Find a fire" % v.temperature, 16, Color("7fc4ea"))
+	var combat := _survivor.combat
+	if combat.is_ranged():
+		var big := str(combat.loaded()) if combat.is_gun() else str(combat.ammo())
+		var small := " / %d" % combat.reserve() if combat.is_gun() else ""
+		var title := UiKit.title_font()
+		var w1 := title.get_string_size(big, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
+		var w2 := font.get_string_size(small, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
+		var x := (size.x - w1 - w2) * 0.5
+		_text(title, Vector2(x, at.y - 10), big, 30, Color("ff8d7a") if combat.is_gun() and combat.loaded() <= int(combat.item()["mag"]) / 5 else UiKit.BONE)
+		_text(font, Vector2(x + w1, at.y - 10), small, 19, UiKit.BONE)
+	var icon := Vector2(24, 18 + Minimap.RADIUS * 2.0 + 10)
+	for id: String in _survivor.worn.values():
+		_bars.draw_rect(Rect2(icon, Vector2.ONE * 34), Color(0, 0, 0, 0.4))
+		_bars.draw_texture_rect(ItemDb.icon(id), Rect2(icon + Vector2.ONE * 3, Vector2.ONE * 28), false)
+		icon.x += 38
+
+
+func _bar(rect: Rect2, value: float, color: Color) -> void:
+	_bars.draw_rect(rect.grow(1.0), Color(0, 0, 0, 0.5))
+	_bars.draw_rect(Rect2(rect.position, Vector2(rect.size.x * clampf(value / 100.0, 0.0, 1.0), rect.size.y)), color)
 
 
 func _text(font: Font, at: Vector2, text: String, font_size: int, color: Color) -> void:
@@ -197,8 +317,12 @@ func _draw_center() -> void:
 	_draw_markers()
 	var middle := size * 0.5
 	var combat := _survivor.combat
-	if combat.is_ranged():
+	if combat.is_scoped():
+		_draw_scope(middle)
+	elif combat.is_ranged():
 		var spread := lerpf(26.0, 9.0, maxf(combat.aim * 0.7, combat.draw))
+		if combat.is_gun():                    # as wide as the shots really stray
+			spread = maxf(5.0, combat.spread() / deg_to_rad(get_viewport().get_camera_3d().fov) * size.y)
 		var alpha := lerpf(0.35, 0.95, combat.aim)
 		for direction: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 			_center.draw_line(middle + direction * spread, middle + direction * (spread + 9.0), Color(0, 0, 0, alpha * 0.6), 4.0)
@@ -210,7 +334,7 @@ func _draw_center() -> void:
 		for direction: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 			_center.draw_line(middle + direction * 7.0, middle + direction * 14.0, Color(1, 1, 1, _hit_mark), 2.5, true)
 	var interactor := _survivor.body.interactor
-	var progress := maxf(interactor.progress(), _survivor.craft_progress())
+	var progress := maxf(maxf(interactor.progress(), _survivor.craft_progress()), combat.reload_progress())
 	if progress > 0.0:
 		var at := middle + Vector2(0, 70)
 		_center.draw_arc(at, 15.0, 0, TAU, 40, Color(0, 0, 0, 0.5), 6.0, true)
@@ -229,21 +353,65 @@ func _draw_center() -> void:
 ## Small dots over things you can take or open, a ring on the one in reach.
 func _draw_markers() -> void:
 	var camera := get_viewport().get_camera_3d()
-	if camera == null or _survivor.combat.aim > 0.5:
+	if camera == null:
 		return
 	var to_ui := _center.get_global_transform().affine_inverse()
+	_draw_animals(camera, to_ui)
+	if _survivor.combat.aim > 0.5:
+		return
 	var target := _survivor.body.interactor.target
 	for thing in _near:
 		if not thing.active or camera.is_position_behind(thing.position):
 			continue
 		var at := to_ui * camera.unproject_position(thing.position + Vector3.UP * 0.35)
 		var distance := thing.position.distance_to(_survivor.body.global_position)
-		var alpha := clampf((MARKER_RANGE - distance) / 4.0, 0.0, 0.85)
+		var reach := LOOT_MARKER_RANGE if thing.loot else MARKER_RANGE
+		var alpha := clampf((reach - distance) / 4.0, 0.0, 0.85)
 		if thing == target:
 			_center.draw_arc(at, 8.0, 0, TAU, 24, Color(0, 0, 0, 0.6), 4.0, true)
 			_center.draw_arc(at, 8.0, 0, TAU, 24, UiKit.EMBER, 2.5, true)
+		if thing.loot:
+			_center.draw_circle(at, 13.0, Color(0, 0, 0, alpha * 0.45))
+			_center.draw_arc(at, 13.0, 0, TAU, 28, Color("ffe27a", alpha), 1.5, true)
+			_center.draw_texture_rect(ItemDb.icon(thing.item), Rect2(at - Vector2.ONE * 10.0, Vector2.ONE * 20.0), false, Color(1, 1, 1, alpha))
+			continue
 		_center.draw_circle(at, 3.6, Color(0, 0, 0, alpha * 0.6))
 		_center.draw_circle(at, 2.5, Color(UiKit.BONE, alpha))
+
+
+## Name and distance over the closest animals, also behind bushes.
+func _draw_animals(camera: Camera3D, to_ui: Transform2D) -> void:
+	var font := UiKit.body_font()
+	var here := _survivor.body.global_position
+	for animal in _survivor.world.wildlife.animals:
+		var distance := animal.global_position.distance_to(here)
+		if animal.is_dead() or distance > ANIMAL_LABEL_RANGE or camera.is_position_behind(animal.global_position):
+			continue
+		var top := animal.global_position + Vector3.UP * (float(animal.info()["height"]) + 0.55)
+		var at := to_ui * camera.unproject_position(top)
+		if not Rect2(Vector2.ZERO, size).grow(60.0).has_point(at):
+			continue
+		var alpha := clampf((ANIMAL_LABEL_RANGE - distance) / 15.0, 0.0, 0.95)
+		var color := Color(Minimap.ANIMAL[animal.kind], alpha)
+		for grow: float in [2.0, 0.0]:
+			_center.draw_colored_polygon(PackedVector2Array([at + Vector2(-5 - grow, -7 - grow), at + Vector2(5 + grow, -7 - grow), at + Vector2(0, grow * 1.3)]), Color(0, 0, 0, alpha * 0.7) if grow > 0.0 else color)
+		var text := "%s %d m" % [animal.kind.capitalize(), roundi(distance)]
+		var left := at + Vector2(-font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x * 0.5, -13)
+		_center.draw_string_outline(font, left, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color(0, 0, 0, alpha * 0.8))
+		_center.draw_string(font, left, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, color)
+
+
+func _draw_scope(middle: Vector2) -> void:
+	var radius := size.y * 0.43
+	var black := Color(0.01, 0.012, 0.012)
+	_center.draw_arc(middle, radius + size.x, 0, TAU, 96, black, size.x * 2.0)
+	_center.draw_arc(middle, radius, 0, TAU, 96, Color(0, 0, 0, 0.6), 10.0, true)
+	for direction: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+		_center.draw_line(middle + direction * 7.0, middle + direction * radius, Color(0, 0, 0, 0.85), 1.5, true)
+		_center.draw_line(middle + direction * radius * 0.45, middle + direction * radius, Color(0, 0, 0, 0.9), 4.0, true)
+	for k in range(1, 4):
+		_center.draw_line(middle + Vector2(-6, k * radius * 0.11), middle + Vector2(6, k * radius * 0.11), Color(0, 0, 0, 0.85), 1.5, true)
+	_center.draw_circle(middle, 2.0, Color("ff4d43"))
 
 
 func _edge(points: Array, outside: Color, inside: Color) -> void:

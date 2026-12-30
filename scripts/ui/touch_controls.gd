@@ -14,6 +14,7 @@ const RUN_AT := 1.28                 ## Push this far past the ring to run.
 const MOVE_ACTIONS: Array[StringName] = [&"move_left", &"move_right", &"move_forward", &"move_back"]
 
 var player: PlayerController
+var hud: SurvivalHud                  ## Its belt, quick and pick-up buttons are pressed from here.
 
 var _stick_finger := -1
 var _stick_center := Vector2.ZERO
@@ -46,13 +47,30 @@ func _margins() -> Vector2:
 func button_rects() -> Dictionary:
 	var m := _margins()
 	return {
-		"attack": Rect2(size.x - m.x - 116, size.y - m.y - 128, 116, 116),
-		"jump": Rect2(size.x - m.x - 84, size.y - m.y - 230, 84, 84),
-		"run": Rect2(size.x - m.x - 216, size.y - m.y - 84, 84, 84),
-		"use": Rect2(size.x - m.x - 200, size.y - m.y - 192, 90, 90),
+		"attack": Rect2(size.x - m.x - 202, size.y - m.y - 206, 118, 118),
+		"attack_left": Rect2(m.x, size.y - m.y - 312, 76, 76),
+		"aim": Rect2(size.x - m.x - 74, size.y - m.y - 230, 74, 74),
+		"jump": Rect2(size.x - m.x - 74, size.y - m.y - 142, 74, 74),
+		"run": Rect2(size.x - m.x - 152, size.y - m.y - 78, 68, 68),
+		"reload": Rect2(size.x - m.x - 276, size.y - m.y - 160, 62, 62),
+		"use": Rect2(size.x - m.x - 296, size.y - m.y - 258, 84, 84),
 		"pause": Rect2(size.x - m.x - 58, m.y, 58, 58),
 		"bag": Rect2(size.x - m.x - 134, m.y, 58, 58),
 	}
+
+
+## Buttons that only make sense now.
+func _is_shown(button: String) -> bool:
+	if player == null:
+		return true
+	match button:
+		"use":                 # things to pick up are in the list instead
+			return player.interactor.target != null and player.interactor.target.item == ""
+		"aim":
+			return player.combat.is_ranged()
+		"reload":
+			return player.combat.is_gun()
+	return true
 
 
 func stick_home() -> Vector2:
@@ -79,11 +97,18 @@ func _to_local(at: Vector2) -> Vector2:
 
 
 func _press(finger: int, at: Vector2) -> void:
+	if hud:
+		var on_screen := get_global_transform() * at
+		for button in hud.touch_buttons():
+			if button.get_global_rect().grow(3).has_point(on_screen):
+				button.pressed.emit()
+				_button_fingers[finger] = "hud"
+				return
 	var rects := button_rects()
 	for button: String in rects:
-		if button == "use" and player and player.interactor.target == null:
+		if not _is_shown(button):
 			continue
-		if rects[button].grow(10).has_point(at):
+		if rects[button].grow(6).has_point(at):
 			_button_fingers[finger] = button
 			_button_down(button)
 			return
@@ -103,7 +128,7 @@ func _drag(finger: int, at: Vector2, relative: Vector2) -> void:
 		_stick_offset = at - _stick_center
 		_apply_stick()
 		queue_redraw()
-	elif _button_fingers.get(finger, "") == "attack":
+	elif _button_fingers.get(finger, "").begins_with("attack"):
 		if player:                       # aim with the thumb that holds the trigger
 			player.camera_rig.add_look(relative, CameraRig.TOUCH_SPEED)
 	elif _pinch.has(finger):
@@ -132,8 +157,8 @@ func _release(finger: int) -> void:
 		_look_finger = _pinch.keys()[0] if not _pinch.is_empty() else -1
 	var button: String = _button_fingers.get(finger, "")
 	_button_fingers.erase(finger)
-	if player and button == "attack":
-		player.input.attack_held = false
+	if player and button.begins_with("attack"):
+		player.input.attack_held = "attack" in _button_fingers.values() or "attack_left" in _button_fingers.values()
 	elif player and button == "use":
 		player.input.interact_held = false
 
@@ -146,9 +171,15 @@ func _button_down(button: String) -> void:
 		"run":
 			_run_locked = not _run_locked
 			_apply_run(_run_locked)
-		"attack":
+		"attack", "attack_left":
 			if player and player.input.enabled:
 				player.input.attack_held = true
+		"aim":                               # a tap switches the sights on and off
+			if player and player.input.enabled:
+				player.input.aim_held = not player.input.aim_held
+		"reload":
+			if player:
+				player.survivor.quick("reload")
 		"use":
 			if player and player.input.enabled:
 				player.input.interact_held = true
@@ -211,7 +242,9 @@ func _exit_tree() -> void:
 func _process(_delta: float) -> void:
 	if player == null or not is_visible_in_tree():
 		return
-	var now := [player.interactor.target, player.survivor.held]
+	if player.input.aim_held and not player.combat.is_ranged():
+		player.input.aim_held = false
+	var now := [player.interactor.target, player.survivor.held, player.input.aim_held]
 	if now != _drawn_for:
 		_drawn_for = now
 		queue_redraw()
@@ -227,14 +260,13 @@ func _draw() -> void:
 	draw_circle(knob, 34, Color(UiKit.BONE, strength))
 	var pressed := _button_fingers.values()
 	var rects := button_rects()
-	var target := player.interactor.target if player else null
 	for button: String in rects:
-		if button == "use" and target == null:
-			continue                       # nothing to use here
+		if not _is_shown(button):
+			continue
 		var rect: Rect2 = rects[button]
 		var c := rect.get_center()
 		var r := rect.size.x * 0.5
-		var on: bool = button in pressed or (button == "run" and _run_locked)
+		var on: bool = button in pressed or (button == "run" and _run_locked) or (button == "aim" and player != null and player.input.aim_held)
 		draw_circle(c, r, Color(UiKit.EMBER, 0.75) if on else Color(0, 0, 0, 0.34))
 		draw_arc(c, r, 0, TAU, 48, Color(UiKit.BONE, 0.6), 2.0, true)
 		_draw_icon(button, c, r * 0.40)
@@ -250,7 +282,20 @@ func _draw_icon(button: String, c: Vector2, r: float) -> void:
 			for k in 2:
 				var x := (k - 0.75) * r * 1.1
 				draw_polyline([c + Vector2(x, -r * 0.8), c + Vector2(x + r * 0.8, 0), c + Vector2(x, r * 0.8)], color, 5.0, true)
+		"attack_left":
+			_draw_bullet(c, r)
+		"aim":
+			draw_arc(c, r * 0.72, 0, TAU, 32, color, 3.5, true)
+			for direction: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+				draw_line(c + direction * r * 0.35, c + direction * r * 1.1, color, 3.5, true)
+		"reload":
+			draw_arc(c, r * 0.8, -PI * 0.35, PI * 1.3, 32, color, 4.0, true)
+			var tip := c + Vector2.from_angle(-PI * 0.35) * r * 0.8
+			draw_colored_polygon(PackedVector2Array([tip + Vector2(-r * 0.6, -r * 0.25), tip + Vector2(r * 0.25, -r * 0.45), tip + Vector2(r * 0.1, r * 0.45)]), color)
 		"attack":
+			if player and player.combat.is_gun():
+				_draw_bullet(c, r)
+				return
 			var held := player.survivor.held if player else ""
 			if held != "":
 				draw_texture_rect(ItemDb.icon(held), Rect2(c - Vector2.ONE * r * 1.6, Vector2.ONE * r * 3.2), false)
@@ -270,3 +315,15 @@ func _draw_icon(button: String, c: Vector2, r: float) -> void:
 		"pause":
 			for x: float in [-0.42, 0.42]:
 				draw_line(c + Vector2(x * r, -r * 0.75), c + Vector2(x * r, r * 0.75), color, 5.0, true)
+
+
+func _draw_bullet(c: Vector2, r: float) -> void:
+	var color := Color(UiKit.BONE, 0.95)
+	var turn := Transform2D(PI * 0.25, c)
+	var tip := PackedVector2Array()
+	for i in 13:
+		var a := PI + i * PI / 12.0
+		tip.append(turn * Vector2(cos(a) * r * 0.36, -r * 0.18 + sin(a) * r * 0.85))
+	draw_colored_polygon(tip, color)
+	draw_colored_polygon(turn * PackedVector2Array([Vector2(-r * 0.36, -r * 0.05), Vector2(r * 0.36, -r * 0.05), Vector2(r * 0.36, r * 0.75), Vector2(-r * 0.36, r * 0.75)]), color)
+	draw_colored_polygon(turn * PackedVector2Array([Vector2(-r * 0.46, r * 0.85), Vector2(r * 0.46, r * 0.85), Vector2(r * 0.46, r * 1.02), Vector2(-r * 0.46, r * 1.02)]), color)

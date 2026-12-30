@@ -7,14 +7,14 @@ signal finished(text: String)
 
 ## text, events that must all have happened ("a|b" = one of them)
 const LIST: Array[Array] = [
-	["Open a crate at the camp and take what is inside", ["opened"]],
-	["Collect wood, stone and leaves from the ground", ["got_wood", "got_stone", "got_leaves"]],
-	["Open your bag and craft an axe or a spear", ["made_stone_axe|made_spear"]],
-	["Drink at the river, or fill your flask there", ["drank"]],
-	["Craft a campfire and place it", ["placed_campfire"]],
-	["Hunt an animal. Walk slowly, because running scares them", ["hunted"]],
-	["Cut the meat and cook it at your campfire", ["cooked"]],
-	["Find the ranger's rifle in a chest by the lake, down the river", ["got_rifle"]],
+	["Hunt an animal. The small map shows where they are", ["hunted"]],
+	["Cut the meat", ["got_raw_meat"]],
+	["Open the crates at the camp for a shotgun, wood and stones", ["opened"]],
+	["Make a fire and cook the meat with the fire button", ["cooked"]],
+	["Eat the cooked meat", ["ate_cooked"]],
+	["Drink at the river", ["drank"]],
+	["Find a helmet or an armour vest", ["got_helmet|got_vest"]],
+	["Find the sniper rifle in the ranger's chest by the lake", ["got_sniper"]],
 ]
 
 var index := 0
@@ -34,7 +34,7 @@ func text() -> String:
 func place() -> Vector3:
 	if _survivor and index < LIST.size():
 		var world := _survivor.world
-		if index == 0:
+		if index == 2:
 			return world.chests[0].global_position
 		if index == LIST.size() - 1:
 			return world.chests[2].global_position

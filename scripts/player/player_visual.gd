@@ -21,6 +21,7 @@ var _aim_mode := AnimationNodeTransition.new()
 var _hands: Dictionary[String, Node3D] = {}     # "R"/"L" -> holder on the grip bone
 var _held := ""
 var _held_nodes: Array[Node3D] = []
+var _worn: Dictionary[String, Node3D] = {}
 var _bow_meshes: Array[MeshInstance3D] = []     # relaxed bow, drawn bow, arrow
 var _skeleton: Skeleton3D
 var _toes := [-1, -1]
@@ -110,7 +111,7 @@ func _build_tree(model: Node, animations: AnimationPlayer) -> void:
 
 ## On top of the walking body: an aim pose, then one-off actions such as a swing.
 func _add_hand_layers(root: AnimationNodeBlendTree, animations: AnimationPlayer) -> void:
-	for weapon: String in ["rifle", "bow"]:
+	for weapon: String in ["rifle", "bow", "pistol"]:
 		var space := AnimationNodeBlendSpace1D.new()
 		space.min_space = -45.0
 		space.max_space = 45.0
@@ -122,6 +123,7 @@ func _add_hand_layers(root: AnimationNodeBlendTree, animations: AnimationPlayer)
 	root.add_node(&"aim_mode", _aim_mode)
 	root.connect_node(&"aim_mode", 0, &"rifle")
 	root.connect_node(&"aim_mode", 1, &"bow")
+	root.connect_node(&"aim_mode", 2, &"pistol")
 	var aim := AnimationNodeBlend2.new()
 	var act := AnimationNodeOneShot.new()
 	act.fadein_time = 0.08
@@ -147,7 +149,7 @@ func _add_hand_layers(root: AnimationNodeBlendTree, animations: AnimationPlayer)
 	root.connect_node(&"output", 0, &"action")
 
 
-## Plays "chop", "stab", "gather" or "eat" on the upper body.
+## Plays "chop", "stab", "gather", "eat" or "reload" on the upper body.
 func play_action(clip: String, speed := 1.0) -> void:
 	_action.animation = clip
 	_tree["parameters/action_speed/scale"] = speed
@@ -209,6 +211,25 @@ func set_held(id: String) -> void:
 		node.position = Vector3(0.0, -0.12, 0.0)
 	if id == "torch":
 		Campfire.make_flames(node, Vector3(0.0, 0.0, -0.44), 0.42)
+
+
+## Shows a helmet, vest or backpack on the body. "" takes it off.
+func set_worn(place: String, id: String) -> void:
+	if _worn.has(place):
+		_worn[place].queue_free()
+		_worn.erase(place)
+	if id == "":
+		return
+	var item := ItemDb.get_item(id)
+	var attachment := BoneAttachment3D.new()
+	_skeleton.add_child(attachment)
+	attachment.bone_idx = _skeleton.find_bone(item["bone"])
+	var node := MeshInstance3D.new()
+	node.mesh = ItemDb.mesh(item.get("mesh", id))
+	# "at" is measured on the standing body, so undo the bone's own place first
+	node.transform = _skeleton.get_bone_global_rest(attachment.bone_idx).affine_inverse() * Transform3D(Basis(Vector3.UP, PI), item["at"])
+	attachment.add_child(node)
+	_worn[place] = attachment
 
 
 func _hold_mesh(mesh_name: String, side: String) -> MeshInstance3D:

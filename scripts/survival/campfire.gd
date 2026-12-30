@@ -35,7 +35,10 @@ func _ready() -> void:
 			return "Relight with 1 wood" if s.inventory.count("wood") > 0 else "The fire is out. Bring wood",
 		func(s: Survivor) -> void:
 			if is_burning():
-				s.open_requested.emit(null, true)
+				if s.inventory.count("raw_meat") + s.inventory.count("raw_fish") > 0:
+					s.quick_cook()
+				else:
+					s.open_requested.emit(null, true)
 			else:
 				feed(s),
 		0.0, 2.4))

@@ -1,6 +1,6 @@
 """Builds assets/models/items.glb: tools, weapons, food and camp items.
 
-Usage:  python3 tools/build_items.py assets/models/items.glb assets/icons
+Usage:  python3 tools/build_items.py assets/models/items.glb assets/icons [only,these,icons]
 Needs:  pip install bpy numpy
 
 Every object is original. Object names match the "mesh" entries in
@@ -398,6 +398,278 @@ for r_ in range(6):
         i.leaf((-.68 + k * .17, y + .06, z + .06), (-.66 + k * .17, y - .20, z - .13), .075, (.075, .15, .03) if (k + r_) % 2 else (.11, .17, .04))
 i.done()
 
+# ---------------------------------------------------------------- guns (origin = pistol grip, +Y = muzzle)
+STEEL, POLY, OLIVE, TAN = (0.075, 0.078, 0.084), (0.030, 0.031, 0.033), (0.075, 0.095, 0.045), (0.26, 0.19, 0.11)
+WALNUT = (0.20, 0.085, 0.035)
+
+
+def grip(i, color, tilt=14, length=.105, y=0.0, z=-.030):
+    i.box((0, y - .006, z), (.030, .044, length), color, .007, rx(tilt))
+
+
+def trigger(i, y=.045, z=-.012):
+    i.path([(0, y + .026, z), (0, y + .020, z - .032), (0, y - .020, z - .034), (0, y - .030, z - .010)], .0030, STEEL, 6, .1)
+    i.rod((0, y, z + .004), (0, y + .006, z - .022), .0026, .0022, STEEL, 6)
+
+
+def magazine(i, y, z, length, depth=.034, color=POLY, curve=0.0, width=.022):
+    parts = 4
+    for k in range(parts):
+        u = (k + .5) / parts
+        i.box((0, y + curve * u * u, z - length * u), (width, depth, length / parts * 1.12), color, .003, rx(math.degrees(curve * 1.8 * u / max(length, .01)) * -1), .12)
+
+
+def rail(i, y0, y1, z):
+    n = int((y1 - y0) / .018)
+    for k in range(n):
+        i.box((0, y0 + (k + .5) * (y1 - y0) / n, z), (.018, .010, .007), STEEL, vary=.1)
+
+
+def red_dot(i, y, z):
+    i.box((0, y, z), (.022, .052, .010), POLY, .002)
+    i.path([(0, y - .022, z + .024), (0, y + .024, z + .024)], .019, POLY, 14, .1)
+    i.rod((0, y - .0225, z + .024), (0, y - .0232, z + .024), .015, .015, (.02, .10, .14), 14, .05)
+    i.rod((0, y + .0245, z + .024), (0, y + .0252, z + .024), .015, .015, (.16, .05, .02), 14, .05)
+
+
+i = Item("pistol")
+grip(i, POLY, 12, .100, -.004, -.036)
+i.box((0, .052, .014), (.026, .165, .022), POLY, .004)
+i.box((0, .050, .036), (.027, .185, .026), STEEL, .005, vary=.1)
+for k in range(5):
+    i.box((0, -.030 + k * .007, .037), (.0285, .003, .020), POLY)
+i.rod((0, .14, .036), (0, .150, .036), .0085, .0085, POLY, 10)
+i.box((0, .135, .052), (.004, .008, .006), TAN)
+i.box((0, -.034, .052), (.016, .007, .006), POLY)
+trigger(i, .040, .004)
+i.done(35)
+
+i = Item("revolver")
+grip(i, WALNUT, 24, .105, -.012, -.030)
+i.box((0, .030, .018), (.022, .090, .052), STEEL, .006, vary=.1)
+i.rod((0, .012, .024), (0, .066, .024), .0235, .0235, IRON, 12, .1)
+for k in range(6):
+    a = k * math.tau / 6
+    i.rod((.021 * math.cos(a), .016, .024 + .021 * math.sin(a)), (.021 * math.cos(a), .070, .024 + .021 * math.sin(a)), .0045, .0045, POLY, 6)
+i.rod((0, .066, .036), (0, .232, .036), .0115, .0105, STEEL, 12, .1)
+i.box((0, .145, .020), (.011, .150, .014), STEEL, .003, vary=.1)
+i.box((0, .222, .052), (.004, .016, .010), (.40, .10, .03))
+i.box((0, -.026, .050), (.008, .018, .020), IRON, .002, rx(-25))
+trigger(i, .036, -.004)
+i.done(35)
+
+i = Item("smg")
+grip(i, POLY, 12)
+i.box((0, .070, .026), (.036, .270, .050), STEEL, .006, vary=.1)
+i.box((0, .240, .024), (.038, .130, .040), POLY, .008)
+for k in range(4):
+    i.box((0, .195 + k * .028, .024), (.0395, .010, .018), (.012, .012, .013))
+i.rod((0, .30, .026), (0, .372, .026), .0135, .0135, IRON, 12, .1)
+magazine(i, .110, .004, .175, .030, POLY, .030)
+i.box((0, .150, -.012), (.030, .040, .032), POLY, .005)
+i.path([(0, -.065, .030), (0, -.225, .026)], .0085, STEEL, 8, .1)
+i.path([(0, -.065, .006), (0, -.222, -.030)], .0065, STEEL, 8, .1)
+i.box((0, -.232, -.004), (.026, .014, .088), POLY, .005)
+rail(i, -.04, .17, .054)
+red_dot(i, .065, .062)
+trigger(i, .048, -.002)
+i.done(35)
+
+i = Item("shotgun")
+i.path([(0, -.335, -.070), (0, -.24, -.056), (0, -.12, -.026), (0, -.03, -.012), (0, .03, .002)], [.041, .038, .027, .021, .023], WALNUT, 12, .28)
+i.box((0, -.343, -.071), (.042, .016, .104), (.10, .03, .02), .004)
+i.box((0, .095, .020), (.036, .190, .056), IRON, .007, vary=.1)
+i.box((.0185, .095, .026), (.002, .066, .022), POLY)
+i.rod((0, .19, .036), (0, .72, .036), .0145, .0135, IRON, 12, .1)
+i.rod((0, .19, .008), (0, .64, .008), .0135, .0135, IRON, 12, .1)
+i.rod((0, .255, .008), (0, .430, .008), .0275, .0265, WALNUT, 12, .25)
+for k in range(7):
+    i.rod((0, .268 + k * .024, .008), (0, .274 + k * .024, .008), .0288, .0288, (.10, .045, .02), 12)
+i.box((0, .625, .022), (.020, .016, .046), IRON, .003)
+i.ball((0, .705, .054), (.004,) * 3, (.55, .40, .12), 1)
+for k in range(4):
+    i.rod((-.027, .055 + k * .026, .004), (-.027, .055 + k * .026, .050), .0085, .0085, (.42, .04, .03), 8, .1)
+trigger(i, .042, -.006)
+i.done(35)
+
+i = Item("assault_rifle")
+grip(i, POLY, 16)
+i.box((0, .070, .024), (.034, .230, .048), OLIVE, .006, vary=.12)
+i.box((0, .110, .002), (.030, .070, .040), OLIVE, .005, vary=.12)
+i.box((0, .315, .028), (.044, .280, .046), POLY, .010)
+for k in range(6):
+    for s in (-1, 1):
+        i.box((s * .0215, .215 + k * .040, .028), (.003, .022, .016), (.010, .010, .011))
+i.rod((0, .44, .030), (0, .625, .030), .0095, .0085, IRON, 10, .1)
+i.rod((0, .610, .030), (0, .668, .030), .0135, .0135, POLY, 10, .1)
+magazine(i, .110, -.012, .190, .058, POLY, .050, .024)
+i.path([(0, -.040, .028), (0, -.160, .024)], .017, POLY, 10, .1)
+i.box((0, -.225, .000), (.034, .135, .088), OLIVE, .012, rx(6), .12)
+i.box((0, -.297, -.008), (.036, .014, .108), POLY, .005)
+rail(i, -.02, .44, .053)
+red_dot(i, .075, .061)
+i.box((0, .420, .068), (.006, .012, .030), POLY)
+trigger(i, .044, -.002)
+i.done(35)
+
+i = Item("machine_gun")
+grip(i, POLY, 16)
+i.box((0, .085, .026), (.046, .290, .070), IRON, .007, vary=.12)
+i.box((0, .085, .064), (.040, .240, .012), POLY, .004)
+i.box((0, .330, .012), (.050, .190, .042), TAN, .010, vary=.15)
+i.rod((0, .23, .036), (0, .730, .036), .0165, .0135, IRON, 12, .1)
+for k in range(9):
+    i.rod((0, .440 + k * .026, .036), (0, .448 + k * .026, .036), .0205, .0205, POLY, 12)
+i.rod((0, .725, .036), (0, .775, .036), .018, .018, POLY, 10)
+i.box((-.004, .120, -.072), (.090, .130, .105), OLIVE, .010, vary=.15)
+for k in range(8):
+    i.rod((-.028 - .004 * k, .120, -.018 + k * .008), (-.028 - .004 * k, .160, -.018 + k * .008), .0050, .0044, BRASS, 6)
+i.box((0, -.185, .004), (.042, .230, .080), TAN, .014, rx(5), .15)
+i.box((0, -.302, -.006), (.044, .014, .112), POLY, .005)
+for s in (-1, 1):
+    i.path([(s * .012, .640, .016), (s * .040, .520, -.012), (s * .046, .440, -.016)], .0065, STEEL, 7, .1)
+i.path([(0, .200, .072), (0, .170, .112), (0, .080, .112), (0, .055, .072)], .0070, POLY, 7)
+trigger(i, .046, -.006)
+i.done(35)
+
+i = Item("sniper")
+i.path([(0, -.330, -.064), (0, -.24, -.052), (0, -.13, -.030)], [.044, .040, .026], POLY, 12, .12)
+grip(i, POLY, 18, .110, -.004, -.034)
+i.box((0, -.200, .004), (.034, .150, .026), TAN, .010, vary=.15)
+i.box((0, -.338, -.060), (.040, .018, .112), (.012, .012, .012), .005)
+i.box((0, .110, .012), (.044, .330, .048), TAN, .012, vary=.18)
+i.box((0, .350, .012), (.040, .180, .038), TAN, .012, vary=.18)
+i.box((0, .080, .036), (.030, .200, .028), IRON, .006, vary=.1)
+i.rod((0, .18, .040), (0, .900, .040), .0140, .0105, IRON, 12, .1)
+i.rod((0, .890, .040), (0, .965, .040), .0165, .0165, POLY, 12)
+i.rod((.014, .010, .040), (.062, .000, .020), .005, .005, STEEL, 8, .1)
+i.ball((.067, -.001, .017), (.011,) * 3, POLY, 1)
+magazine(i, .105, -.010, .080, .066)
+for y in (.030, .130):
+    i.box((0, y, .062), (.016, .018, .026), POLY, .003)
+i.path([(0, y, .092) for y in (-.095, -.045, -.030, .150, .175, .255)], [.0215, .0215, .0150, .0150, .0255, .0255], POLY, 16, .08)
+i.rod((0, -.0955, .092), (0, -.0965, .092), .017, .017, (.03, .09, .13), 14, .05)
+i.rod((0, .2555, .092), (0, .2565, .092), .021, .021, (.10, .05, .16), 14, .05)
+i.rod((0, .060, .104), (0, .060, .124), .009, .009, STEEL, 10, .1)
+for s in (-1, 1):
+    i.path([(s * .010, .430, -.010), (s * .030, .320, -.022), (s * .034, .230, -.024)], .0055, STEEL, 7, .1)
+trigger(i, .044, -.012)
+i.done(35)
+
+# ---------------------------------------------------------------- ammunition boxes
+for name, body, band, tip_, r_, h_ in (("light_ammo", (.30, .24, .10), (.52, .40, .12), (.45, .20, .10), .0065, .030),
+                                       ("medium_ammo", (.07, .13, .06), (.55, .50, .30), (.35, .22, .08), .0058, .046),
+                                       ("shell", (.38, .06, .035), (.60, .52, .36), (.46, .04, .03), .0100, .052)):
+    i = Item(name)
+    i.box((0, 0, .032), (.120, .085, .064), body, .005, vary=.15)
+    i.box((0, 0, .030), (.1215, .0865, .018), band, .001, vary=.1)
+    for k in range(3):
+        x = -.034 + k * .034
+        i.rod((x, -.066, .0), (x, -.066, h_ * .62), r_ * 1.35, r_ * 1.35, BRASS, 9, .08)
+        i.rod((x, -.066, h_ * .62), (x, -.066, h_ * 1.35), r_ * 1.3, r_ * (.3 if name != "shell" else 1.3), tip_, 9, .08)
+    i.done(40)
+
+# ---------------------------------------------------------------- equipment. Worn ones face +Y and are centred on the body part
+i = Item("helmet")
+rows = 9
+rings = []
+for k in range(rows):
+    ring = []
+    for q in range(28):
+        a = q * math.tau / 28
+        front = max(0.0, math.sin(a))                              # +Y = face
+        back = max(0.0, -math.sin(a))
+        low = -.055 + .085 * front ** .7 - .035 * back             # open face, covered neck
+        t = k / (rows - 1)
+        z = low + (.128 - low) * (1 - (1 - t) ** 1.8)
+        w = math.sqrt(max(0.0, 1 - (max(z, 0) / .130) ** 2)) * (1.0 + .06 * (1 - t) ** 3)
+        ring.append(i.bm.verts.new((.121 * w * math.cos(a), .146 * w * math.sin(a), z)))
+    rings.append(ring)
+for a_, b_ in zip(rings, rings[1:]):
+    for q in range(28):
+        i.bm.faces.new([a_[q], a_[(q + 1) % 28], b_[(q + 1) % 28], b_[q]])
+i.bm.faces.new(rings[-1])
+i.paint([v for r in rings for v in r], OLIVE, .25)
+i.path([v.co * 1.012 for v in rings[0]] + [rings[0][0].co * 1.012], .0055, POLY, 6)
+i.box((0, .138, .062), (.040, .018, .034), POLY, .004, rx(-14))
+for s in (-1, 1):
+    i.box((s * .120, -.005, .010), (.012, .080, .024), POLY, .004)
+    i.path([(s * .112, .030, -.018), (s * .088, .070, -.080), (s * .030, .098, -.118), (0, .100, -.122)], .0050, LEATHER, 6)
+i.done(45)
+
+i = Item("vest")
+levels = [(-.185, .182, .150), (-.12, .186, .154), (-.02, .200, .158), (.075, .206, .157)]
+prev = None
+made = []
+for z, rx_, ry_ in levels + [(z, a - .016, b - .016) for z, a, b in levels[::-1]]:
+    ring = [i.bm.verts.new((rx_ * math.copysign(abs(math.cos(q * math.tau / 32)) ** .8, math.cos(q * math.tau / 32)), ry_ * math.copysign(abs(math.sin(q * math.tau / 32)) ** .75, math.sin(q * math.tau / 32)), z)) for q in range(32)]
+    made += ring
+    if prev:
+        for q in range(32):
+            i.bm.faces.new([prev[q], prev[(q + 1) % 32], ring[(q + 1) % 32], ring[q]])
+    prev = ring
+i.paint(made, (.055, .068, .040), .3)
+i.box((0, .148, .105), (.235, .026, .105), (.055, .068, .040), .010, rx(8), .3)
+i.box((0, .162, .010), (.250, .022, .200), (.070, .085, .050), .010, vary=.3)
+for x in (-.082, 0, .082):
+    i.box((x, .184, -.075), (.070, .034, .098), (.085, .098, .058), .008, vary=.3)
+    i.box((x, .190, -.034), (.072, .030, .022), (.050, .060, .036), .005, vary=.3)
+i.box((-.070, .180, .065), (.075, .020, .050), (.085, .098, .058), .006, vary=.3)
+i.rod((.085, .188, .030), (.085, .188, .105), .017, .017, POLY, 10)
+i.rod((.085, .188, .105), (.085, .188, .165), .0035, .0030, POLY, 6)
+for s in (-1, 1):
+    i.path([(s * .100, .135, .150), (s * .112, .095, .215), (s * .112, .010, .238), (s * .108, -.080, .205), (s * .104, -.132, .075)], .017, (.060, .072, .044), 7, .3)
+i.done(40)
+
+CANVAS2 = (.115, .125, .070)
+for worn in (False, True):
+    i = Item("big_pack_worn" if worn else "big_pack")
+    if not worn:                                                    # stands on the ground
+        i.box((0, 0, .29), (.36, .22, .56), CANVAS2, .045, vary=.35)
+        i.box((0, .005, .58), (.38, .25, .07), (.085, .092, .052), .025, vary=.35)
+        for s in (-1, 1):
+            i.path([(s * .10, .105, .54), (s * .12, .165, .40), (s * .12, .150, .20), (s * .13, .100, .08)], .014, LEATHER, 6)
+    # pockets, straps and a bedroll. Worn: around the pack that the survivor already carries
+    c, y0 = (V((0, 0, .0)), -.115) if worn else (V((0, 0, .27)), -.13)
+    for s in (-1, 1):
+        x = .235 if worn else .205
+        i.box(c + V((s * x, 0, -.07)), (.075, .150, .230), (.095, .105, .058), .022, vary=.35)
+        i.box(c + V((s * x, 0, .050)), (.080, .156, .035), (.070, .078, .044), .010, vary=.35)
+    i.box(c + V((0, y0 - .035, -.075)), (.270, .080, .250), (.095, .105, .058), .024, vary=.35)
+    i.box(c + V((0, y0 - .037, .060)), (.278, .086, .036), (.070, .078, .044), .010, vary=.35)
+    top = .350 if worn else .405
+    i.rod(c + V((-.24, 0, top)), c + V((.24, 0, top)), .056, .056, (.105, .060, .036), 14, .25)
+    for s in (-1, 1):
+        a = c + V((s * .13, 0, top))
+        i.path([a + V((0, .060 * math.cos(q * math.tau / 12), .060 * math.sin(q * math.tau / 12))) for q in range(13)], .007, LEATHER, 5)
+    i.done(40)
+
+i = Item("medkit")
+i.box((0, 0, .075), (.230, .110, .150), (.030, .20, .105), .018, vary=.12)
+i.box((0, 0, .078), (.234, .114, .010), (.015, .09, .05), .002)
+i.box((0, -.0565, .075), (.026, .004, .080), (.78, .76, .70))
+i.box((0, -.0565, .075), (.080, .004, .026), (.78, .76, .70))
+i.box((0, 0, .1515), (.026, .070, .004), (.78, .76, .70))
+i.box((0, 0, .1515), (.070, .026, .004), (.78, .76, .70))
+i.path([(-.045, 0, .148), (-.040, 0, .178), (.040, 0, .178), (.045, 0, .148)], .007, POLY, 7)
+i.done(40)
+
+i = Item("canned_food")
+i.rod((0, 0, 0), (0, 0, .105), .040, .040, (.38, .39, .38), 18, .08)
+i.rod((0, 0, .014), (0, 0, .091), .0412, .0412, (.52, .20, .04), 18, .12)
+i.rod((0, 0, .044), (0, 0, .066), .0418, .0418, (.62, .52, .30), 18, .1)
+i.rod((0, 0, .105), (0, 0, .108), .0425, .0425, (.45, .46, .45), 18, .08)
+i.path([(.004, 0, .110), (.016, .010, .112), (.028, 0, .112), (.016, -.010, .112), (.004, 0, .110)], .0022, (.55, .55, .55), 5)
+i.done(45)
+
+i = Item("energy_drink")
+i.rod((0, 0, .006), (0, 0, .125), .030, .030, (.035, .20, .28), 18, .10)
+i.rod((0, 0, 0), (0, 0, .008), .024, .030, (.45, .46, .45), 18, .08)
+i.rod((0, 0, .125), (0, 0, .136), .030, .023, (.45, .46, .45), 18, .08)
+for k in range(3):
+    i.box((-.006 + k * .006, -.0300, .085 - k * .020), (.014, .003, .026), (.80, .62, .08), turn=ry(28))
+i.done(45)
+
 # ---------------------------------------------------------------- animal tracks, pressed into the ground
 MUD = (.026, .018, .011)
 i = Item("track_hoof")
@@ -414,8 +686,10 @@ bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", export_yup=True, ex
 
 # ---------------------------------------------------------------- icons for the bag
 if ICONS:
-    NO_ICON = ("berry_sprig", "bow_drawn", "float", "track_hoof", "track_paw")
-    UPRIGHT = ("shelter", "herb", "flask_empty", "flask_river", "flask_clean", "campfire", "storage_box", "cartridge", "fruit_salad", "apple", "bow")
+    ONLY = sys.argv[3].split(",") if len(sys.argv) > 3 else []           # draw just these
+    GUNS = ("pistol", "revolver", "smg", "shotgun", "assault_rifle", "machine_gun", "sniper")
+    NO_ICON = ("berry_sprig", "big_pack_worn", "bow_drawn", "float", "track_hoof", "track_paw")
+    UPRIGHT = ("shelter", "herb", "flask_empty", "flask_river", "flask_clean", "campfire", "storage_box", "cartridge", "fruit_salad", "apple", "bow", "light_ammo", "medium_ammo", "shell", "medkit", "canned_food", "energy_drink", "big_pack")
     scene.render.engine = "CYCLES"
     scene.cycles.samples = 24
     scene.cycles.use_denoising = False
@@ -438,7 +712,7 @@ if ICONS:
     scene.camera = cam
     obs = [o for o in scene.objects if o.type == "MESH"]
     for o in obs:
-        if o.name in NO_ICON:
+        if o.name in NO_ICON or (ONLY and o.name not in ONLY):
             continue
         for q in obs:
             q.hide_render = q is not o
@@ -449,6 +723,10 @@ if ICONS:
         cam.rotation_euler = (-view).to_track_quat("-Z", "Y").to_euler()
         if o.name in ("stone_axe", "stone_knife", "spear", "rifle", "torch", "fishing_rod", "arrow", "bow"):
             cam.rotation_euler = ((-view).to_track_quat("-Z", "Y").to_matrix() @ rz(-42)).to_euler()     # diagonal, so long items fill the square
+        elif o.name in GUNS:                                         # from the side, muzzle to the left
+            cam.rotation_euler = ((-V((-1, -.05, .28))).to_track_quat("-Z", "Y").to_matrix() @ rz(28)).to_euler()
+        elif o.name in ("helmet", "vest"):
+            cam.rotation_euler = (-V((-.55, 1, .45))).to_track_quat("-Z", "Y").to_euler()
         m = cam.rotation_euler.to_matrix()
         pts = [m.transposed() @ v.co for v in o.data.vertices]
         lo = [min(p[k] for p in pts) for k in range(3)]

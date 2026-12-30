@@ -17,6 +17,31 @@ const SPAWNS := {
 	"berries": [4, 46, 3, 6],
 	"herb": [3, 44, 1, 2],
 }
+## [chance, items]. Guns lie next to their ammo.
+const LOOT: Array[Array] = [
+	[3, {"smg": 1, "light_ammo": 60}],
+	[3, {"shotgun": 1, "shell": 12}],
+	[3, {"assault_rifle": 1, "medium_ammo": 60}],
+	[2, {"revolver": 1, "light_ammo": 24}],
+	[2, {"rifle": 1, "cartridge": 15}],
+	[1, {"sniper": 1, "cartridge": 10}],
+	[1, {"machine_gun": 1, "medium_ammo": 80}],
+	[2, {"helmet": 1, "bandage": 2}],
+	[2, {"vest": 1, "light_ammo": 30}],
+	[2, {"big_pack": 1, "canned_food": 1}],
+	[3, {"medkit": 1, "energy_drink": 1}],
+	[3, {"canned_food": 2, "energy_drink": 1}],
+	[3, {"medium_ammo": 60, "shell": 10}],
+	[2, {"light_ammo": 60, "cartridge": 10}],
+]
+const LOOT_SPOTS := 40
+## Always close to the start: [items, distance]
+const FIRST_LOOT: Array[Array] = [
+	[{"smg": 1, "light_ammo": 60}, 11.0],
+	[{"canned_food": 1, "bandage": 1}, 17.0],
+	[{"vest": 1, "medkit": 1}, 24.0],
+	[{"assault_rifle": 1, "medium_ammo": 60}, 32.0],
+]
 const TREE_WOOD := 8                  ## Wood in one tree before it is stripped.
 const HITS_PER_YIELD := 2
 
@@ -27,6 +52,7 @@ var campfires: Array[Campfire] = []
 var chests: Array[SupplyChest] = []
 
 var _cells: Dictionary[Vector2i, Array] = {}
+var _loot: Array[Interactable] = []
 var _rng := RandomNumberGenerator.new()
 var _regrow: Array[Dictionary] = []      ## {"at": seconds, "do": Callable}
 var _clock := 0.0
@@ -61,6 +87,7 @@ func populate(start: Vector3, camp: Vector3) -> void:
 					_place_resource(kind, ground(at), _rng.randi_range(plan[2], plan[3]), true)
 					break
 	_place_chests(camp)
+	await _place_loot(start, camp)
 	await wildlife.populate(start)
 
 
@@ -74,6 +101,15 @@ func is_free(at: Vector3, shore := 1.2, flatness := 0.80) -> bool:
 		and vegetation.nearest_tree(at, 0.9) < 0
 
 
+## Guns, equipment and supplies that lie around, for the small map.
+func loot_near(at: Vector3, radius: float) -> Array[Interactable]:
+	var found: Array[Interactable] = []
+	for thing in _loot:
+		if thing.active and thing.position.distance_to(at) < radius:
+			found.append(thing)
+	return found
+
+
 # --- Things to use --------------------------------------------------------------
 
 func register(thing: Interactable) -> Interactable:
@@ -81,11 +117,14 @@ func register(thing: Interactable) -> Interactable:
 	if not _cells.has(key):
 		_cells[key] = []
 	_cells[key].append(thing)
+	if thing.loot:
+		_loot.append(thing)
 	return thing
 
 
 func unregister(thing: Interactable) -> void:
 	thing.active = false
+	_loot.erase(thing)
 	var key := _cell(thing.position)
 	if _cells.has(key):
 		_cells[key].erase(thing)
@@ -98,6 +137,7 @@ func _exit_tree() -> void:
 			thing.prompt = Callable()
 			thing.use = Callable()
 	_cells.clear()
+	_loot.clear()
 	_regrow.clear()
 
 
@@ -141,9 +181,33 @@ func nearby(at: Vector3, radius: float) -> Array[Interactable]:
 	return found
 
 
+func _place_loot(start: Vector3, camp: Vector3) -> void:
+	for i in FIRST_LOOT.size() + LOOT_SPOTS:
+		if i % 6 == 0:
+			await Pace.breathe()
+		var items: Dictionary = {}
+		var at := Vector3.ZERO
+		for attempt in 30:
+			at = Vector3(_rng.randf_range(-118.0, 118.0), 0.0, _rng.randf_range(-118.0, 118.0))
+			if i < FIRST_LOOT.size():
+				var angle := _rng.randf() * TAU
+				at = start + Vector3(cos(angle), 0.0, sin(angle)) * float(FIRST_LOOT[i][1])
+			if is_free(at, 2.0, 0.9) and Vector2(at.x - camp.x, at.z - camp.z).length() > 5.0:
+				break
+		if i < FIRST_LOOT.size():
+			items = FIRST_LOOT[i][0]
+		else:
+			items = LOOT[_rng.rand_weighted(PackedFloat32Array(LOOT.map(func(entry: Array) -> float: return entry[0])))][1]
+		var turn := _rng.randf() * TAU
+		for id: String in items:
+			var spot := ground(at + Vector3(cos(turn), 0.0, sin(turn)) * 0.42)
+			turn += TAU / items.size()
+			_place_resource(id, spot, items[id], true, true)
+
+
 # --- Resources ------------------------------------------------------------------
 
-func _place_resource(kind: String, at: Vector3, amount: int, regrows: bool) -> void:
+func _place_resource(kind: String, at: Vector3, amount: int, regrows: bool, loot := false) -> void:
 	var node := MeshInstance3D.new()
 	node.position = at
 	node.rotation.y = _rng.randf() * TAU
@@ -161,6 +225,15 @@ func _place_resource(kind: String, at: Vector3, amount: int, regrows: bool) -> v
 		node.basis = _align(terrain.normal_at(at.x, at.z), node.rotation.y)
 		if kind == "wood":
 			node.scale *= 1.25
+		elif ItemDb.ITEMS[kind]["kind"] == "weapon":      # lies on its side
+			node.basis *= Basis(Vector3.FORWARD, PI * 0.5)
+			node.position.y += 0.05
+		elif kind == "helmet":
+			node.position.y += 0.06
+		elif kind == "vest":
+			node.position.y += 0.19
+		if loot:
+			node.scale *= 1.15
 	add_child(node)
 	# lambdas copy plain variables, so what changes lives in a dictionary
 	var state := {"left": amount}
@@ -178,9 +251,12 @@ func _place_resource(kind: String, at: Vector3, amount: int, regrows: bool) -> v
 		thing.active = false
 		fruit.hide()
 		later(REGROW_SECONDS, func() -> void:
-			state["left"] = _rng.randi_range(SPAWNS[kind][2], SPAWNS[kind][3])
+			state["left"] = amount if loot else _rng.randi_range(SPAWNS[kind][2], SPAWNS[kind][3])
 			thing.active = true
 			fruit.show())
+	thing.item = kind
+	thing.state = state
+	thing.loot = loot
 	register(thing)
 
 
@@ -268,16 +344,16 @@ func fire_distance(at: Vector3) -> float:
 
 
 func _place_chests(camp: Vector3) -> void:
-	_chest(camp + Vector3(-2.7, 0.0, 0.9), "Camp crate", "", {"stone_knife": 1, "flask_empty": 1, "berries": 4, "rope": 2, "bandage": 1})
-	_chest(camp + Vector3(-3.4, 0.0, -0.1), "Camp crate", "", {"wood": 4, "stone": 4, "leaves": 6, "apple": 3})
-	_chest(rifle_spot(), "Ranger's chest", "storage_box", {"rifle": 1, "cartridge": 12, "bandage": 1, "cooked_meat": 1})
-	_chest(_dry_spot(Vector3(74.0, 0.0, -28.0)), "Old chest", "storage_box", {"cartridge": 8, "rope": 3, "flask_empty": 1})
-	_chest(_dry_spot(Vector3(-82.0, 0.0, 34.0)), "Old chest", "storage_box", {"arrow": 14, "bandage": 2, "rope": 2})
-	_chest(_dry_spot(Vector3(34.0, 0.0, -104.0)), "Old chest", "storage_box", {"cartridge": 10, "bandage": 2, "apple": 4})
+	_chest(camp + Vector3(-2.7, 0.0, 0.9), "Camp crate", "", {"shotgun": 1, "shell": 18, "medkit": 1, "flask_empty": 1, "berries": 4, "rope": 2})
+	_chest(camp + Vector3(-3.4, 0.0, -0.1), "Camp crate", "", {"helmet": 1, "wood": 4, "stone": 4, "leaves": 6, "apple": 3})
+	_chest(ranger_spot(), "Ranger's chest", "storage_box", {"sniper": 1, "cartridge": 20, "vest": 1, "bandage": 1, "cooked_meat": 1})
+	_chest(_dry_spot(Vector3(74.0, 0.0, -28.0)), "Old chest", "storage_box", {"machine_gun": 1, "medium_ammo": 120, "rope": 3, "flask_empty": 1})
+	_chest(_dry_spot(Vector3(-82.0, 0.0, 34.0)), "Old chest", "storage_box", {"assault_rifle": 1, "medium_ammo": 60, "big_pack": 1, "bandage": 2})
+	_chest(_dry_spot(Vector3(34.0, 0.0, -104.0)), "Old chest", "storage_box", {"rifle": 1, "cartridge": 20, "medkit": 1, "energy_drink": 2})
 
 
 ## On the shore of the lake, downstream from the camp.
-func rifle_spot() -> Vector3:
+func ranger_spot() -> Vector3:
 	var x := terrain.river_x(ForestTerrain.LAKE_Z)
 	return _dry_spot(Vector3(x + 25.0, 0.0, ForestTerrain.LAKE_Z - 20.0))
 

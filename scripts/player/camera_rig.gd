@@ -14,14 +14,19 @@ const EYE_HEIGHT := 1.52
 const SHOULDER := 0.38
 const FOV := 66.0
 const RUN_FOV := 73.0
-const AIM_FOV := 46.0
-const AIM_ZOOM := 1.55
+const RAISED_FOV := 60.0             ## Gun raised, but not looking along the sights.
+const RAISED_ZOOM := 2.7
+const SIGHT_ZOOM := 1.55
 
 var yaw := 0.0
 var pitch := deg_to_rad(-9.0)
 var zoom := 3.6
 
-var aim := 0.0                       ## 0..1, set by Combat while a weapon is raised.
+# set by Combat
+var aim := 0.0                       ## 0..1, weapon raised.
+var ads := 0.0                       ## 0..1, looking along the sights.
+var sight_fov := 46.0
+var scoped := false                  ## Looking through a scope: the camera sits at the eye.
 
 var _target: PlayerController
 var _zoom_now := 3.6
@@ -51,15 +56,21 @@ func snap(new_yaw: float) -> void:
 
 ## `motion` is in screen pixels.
 func add_look(motion: Vector2, speed: float) -> void:
-	var scaled := motion * speed * GameSettings.look_sensitivity * lerpf(1.0, 0.55, aim)
+	var scaled := motion * speed * GameSettings.look_sensitivity * lerpf(1.0, 0.8, aim) * clampf(camera.fov / FOV, 0.15, 1.0)
 	yaw = wrapf(yaw - scaled.x, -PI, PI)
 	var vertical := scaled.y if GameSettings.invert_y else -scaled.y
 	pitch = clampf(pitch + vertical, PITCH_MIN, PITCH_MAX)
 
 
-## Recoil: a short push upwards, in radians.
-func kick(amount: float) -> void:
-	pitch = clampf(pitch + amount, PITCH_MIN, PITCH_MAX)
+## Recoil: a short push upwards, in radians. `side` is the sideways share.
+func kick(amount: float, side := 0.0) -> void:
+	nudge(Vector2(amount * side, amount))
+
+
+## Turns by a small yaw and pitch, in radians.
+func nudge(turn: Vector2) -> void:
+	yaw = wrapf(yaw + turn.x, -PI, PI)
+	pitch = clampf(pitch + turn.y, PITCH_MIN, PITCH_MAX)
 
 
 func add_zoom(amount: float) -> void:
@@ -81,7 +92,8 @@ func _process(delta: float) -> void:
 	var stick := Input.get_vector(&"look_left", &"look_right", &"look_up", &"look_down")
 	if stick != Vector2.ZERO:
 		add_look(stick * delta, STICK_SPEED)
-	_zoom_now = lerpf(_zoom_now, lerpf(zoom, minf(zoom, AIM_ZOOM), aim), 1.0 - exp(-10.0 * delta))
+	var near := lerpf(minf(zoom, RAISED_ZOOM), minf(zoom, SIGHT_ZOOM), ads)
+	_zoom_now = 0.0 if scoped else lerpf(_zoom_now, lerpf(zoom, near, aim), 1.0 - exp(-10.0 * delta))
 	var at := _target.get_global_transform_interpolated().origin
 	# smooth height only, so steps and bumps do not shake the view
 	_height = lerpf(_height, at.y, 1.0 - exp(-16.0 * delta))
@@ -90,11 +102,13 @@ func _process(delta: float) -> void:
 	at.y = _height
 	_place(at)
 	var running := clampf(inverse_lerp(3.0, PlayerController.RUN_SPEED, _target.horizontal_speed()), 0.0, 1.0)
-	camera.fov = lerpf(camera.fov, lerpf(lerpf(FOV, RUN_FOV, running), AIM_FOV, aim), 1.0 - exp((-14.0 if aim > 0.0 else -5.0) * delta))
+	var sight := RAISED_FOV if sight_fov < 20.0 and not scoped else sight_fov
+	var raised := lerpf(RAISED_FOV, sight, ads)
+	camera.fov = lerpf(camera.fov, lerpf(lerpf(FOV, RUN_FOV, running), raised, aim), 1.0 - exp((-14.0 if aim > 0.0 else -5.0) * delta))
 
 
 func _place(at: Vector3) -> void:
 	var turn := Basis(Vector3.UP, yaw)
-	global_position = at + Vector3.UP * EYE_HEIGHT + turn.x * maxf(SHOULDER * clampf(_zoom_now / 3.0, 0.5, 1.0), 0.66 * aim)
+	global_position = at + Vector3.UP * EYE_HEIGHT + turn.x * (0.0 if scoped else maxf(SHOULDER * clampf(_zoom_now / 3.0, 0.5, 1.0), lerpf(0.9, 0.7, ads) * aim))
 	arm.rotation = Vector3(pitch, yaw, 0.0)
 	arm.spring_length = _zoom_now

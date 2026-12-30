@@ -5,12 +5,12 @@ extends Node3D
 
 ## [kind, number of groups, smallest and largest group, closest distance to the start]
 const GROUPS: Array[Array] = [
-	["rabbit", 7, 1, 2, 14.0],
-	["deer", 4, 2, 3, 30.0],
-	["boar", 4, 1, 1, 45.0],
+	["rabbit", 9, 1, 2, 16.0],
+	["deer", 7, 1, 3, 26.0],
+	["boar", 5, 1, 1, 42.0],
 	["wolf", 2, 2, 2, 78.0],
 ]
-const RESPAWN_SECONDS := 200.0
+const RESPAWN_SECONDS := 120.0
 const MAX_TRACKS := 260
 const TRACK_RANGE := 70.0
 
@@ -112,6 +112,16 @@ func loud_noise(at: Vector3, reach: float) -> void:
 			animal.scare(at, 8.0)
 
 
+## The nearest living animal and its distance, or an empty dictionary.
+func nearest(at: Vector3) -> Dictionary:
+	var best := {}
+	for animal in animals:
+		var distance := animal.global_position.distance_to(at)
+		if not animal.is_dead() and (best.is_empty() or distance < float(best["distance"])):
+			best = {"animal": animal, "distance": distance}
+	return best
+
+
 ## The first animal on a ray: {"animal", "distance", "head"}, or empty.
 func ray_hit(from: Vector3, direction: Vector3, reach: float, thickness := 0.0) -> Dictionary:
 	var best := {}
@@ -137,6 +147,9 @@ func on_killed(animal: Animal) -> void:
 		if state["left"] <= 0:
 			world.unregister(thing)
 			_remove(animal)
+	thing.item = "raw_meat"
+	thing.state = state
+	thing.loot = true
 	world.register(thing)
 	var kind := animal.kind
 	var carcass: WeakRef = weakref(animal)          # the meat may be gone by then

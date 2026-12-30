@@ -845,6 +845,34 @@ def aim_rifle(pitch):
     return fn
 
 
+def aim_pistol(pitch):
+    """Both hands on one grip, arms almost straight."""
+    def fn(t):
+        q = rot(X, -pitch)
+        pivot = Vector((-0.06, 0.0, SHOULDER_Z + 0.02))
+        D = base_body(-8, 4 - pitch * 0.35, pitch)
+        grip = pivot + q @ Vector((0.0, -0.50, 0.03))
+        reach(D, "R", Vector((0, 0, 0)), grip, Vector((-0.7, 0.1, -0.9)), q @ Vector((0.1, -1, 0.1)), q)
+        reach(D, "L", Vector((0, 0, 0)), grip + q @ Vector((0.030, -0.005, -0.022)), Vector((0.7, 0.1, -0.9)), q @ Vector((-0.35, -1, 0.1)), q, 52)
+        return D, Vector((0, 0, 0))
+    return fn
+
+
+def reload(t):
+    """The gun tips up in the right hand while the left one brings a new magazine."""
+    raised = sstep(0, 0.14, t) * (1 - sstep(0.88, 1, t))
+    q = rot(Y, 24 * raised) @ rot(X, -22 * raised + 8 * (1 - raised))
+    D = base_body(-12 * raised, 3, -14 * raised)
+    grip = Vector((-0.27, -0.12, 0.95)).lerp(Vector((-0.14, -0.30, 1.22)), raised)
+    reach(D, "R", Vector((0, 0, 0)), grip, Vector((-1, 0.3, -0.7)), q @ Vector((0.1, -1, 0.1)), q)
+    well = grip + q @ Vector((0.0, -0.11, -0.10))
+    belt = Vector((0.20, -0.14, 0.98))
+    rest = Vector((0.27, -0.05, 0.92))
+    x = track([(0, *rest), (0.16, *well), (0.26, *well), (0.44, *belt), (0.54, *belt), (0.72, *well), (0.84, *well), (1, *rest)], t)
+    reach(D, "L", Vector((0, 0, 0)), Vector(x), Vector((0.9, 0.3, -0.6)), Vector((-0.4, -0.7, 0.4)), Q0, 50)
+    return D, Vector((0, 0, 0))
+
+
 def aim_bow(pitch):
     def fn(t):
         q = rot(X, -pitch)
@@ -891,6 +919,8 @@ still("eat", 40, hand_clip([(0, *REST_GRIP), (0.30, -0.05, -0.19, 1.50, 55, 0, 3
 for tag, angle in (("down", -45), ("mid", 0), ("up", 45)):
     still(f"rifle_{tag}", 2, aim_rifle(angle))
     still(f"bow_{tag}", 2, aim_bow(angle))
+    still(f"pistol_{tag}", 2, aim_pistol(angle))
+still("reload", 45, reload)
 
 
 def die(t):
@@ -949,7 +979,8 @@ if PREVIEW:
     scene.collection.objects.link(cam)
     scene.camera = cam
     if len(sys.argv) > 4:                                        # only the new clips
-        shots = [("rifle_mid", 0, 200, 3, 1.2), ("rifle_mid", 0, 270, 3, 1.2), ("bow_mid", 0, 200, 3, 1.2), ("bow_mid", 0, 90, 3, 1.2),
+        shots = [("pistol_mid", 0, 200, 3, 1.2), ("pistol_mid", 0, 270, 3, 1.2), ("reload", 9, 220, 3, 1.2), ("reload", 22, 220, 3, 1.2), ("reload", 34, 220, 3, 1.2)]
+        shots += [("rifle_mid", 0, 200, 3, 1.2), ("rifle_mid", 0, 270, 3, 1.2), ("bow_mid", 0, 200, 3, 1.2), ("bow_mid", 0, 90, 3, 1.2),
                  ("chop", 8, 230, 3.6, 1.1), ("chop", 14, 230, 3.6, 1.1), ("stab", 6, 230, 3.6, 1.1), ("stab", 11, 230, 3.6, 1.1),
                  ("gather", 14, 230, 3.6, .9), ("eat", 16, 200, 2.4, 1.3), ("die", 16, 250, 4.4, .6), ("die", 40, 250, 4.4, .4)]
         rod = bpy.data.objects.new("Rod", bpy.data.meshes.new("Rod"))
@@ -965,6 +996,7 @@ if PREVIEW:
              ("walk", 0, 270, 4.4, .92), ("walk", 7, 270, 4.4, .92), ("walk", 12, 270, 4.4, .92), ("walk", 18, 250, 4.4, .92),
              ("run", 0, 270, 4.4, .92), ("run", 5, 270, 4.4, .92), ("run", 10, 270, 4.4, .92), ("run", 15, 250, 4.4, .92),
              ("jump", 0, 250, 4.4, .92), ("fall", 0, 250, 4.4, .92), ("land", 5, 250, 4.4, .92)]
+    shots = shots[:int(os.environ.get('SHOTS', len(shots)))]
     acts = {a.name: a for a in bpy.data.actions}
     for t in arm.animation_data.nla_tracks:
         t.mute = True

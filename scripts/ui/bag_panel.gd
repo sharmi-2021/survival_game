@@ -139,10 +139,16 @@ func _build_bag() -> void:
 	_content.add_child(row)
 	if survivor.inventory.count(_selected) == 0:
 		_selected = "" if survivor.inventory.is_empty() else survivor.inventory.slots[0]["id"]
-	row.add_child(_grid(survivor.inventory, 6, func(id: String, _count: int) -> void:
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = SIZE_EXPAND_FILL
+	left.add_theme_constant_override("separation", 10)
+	row.add_child(left)
+	left.add_child(_grid(survivor.inventory, 6, func(id: String, _count: int) -> void:
 		_selected = id
 		SoundBank.ui_click()
 		_rebuild()))
+	if not survivor.worn.is_empty():
+		left.add_child(_worn_row())
 	var side := VBoxContainer.new()
 	side.custom_minimum_size.x = 300
 	side.add_theme_constant_override("separation", 9)
@@ -168,6 +174,8 @@ func _build_bag() -> void:
 		side.add_child(UiKit.button("Place in front of you", func() -> void:
 			if survivor.place(id):
 				closed.emit(), true))
+	elif item["kind"] == "gear":
+		side.add_child(UiKit.button("Wear", func() -> void: survivor.wear(id), true))
 	elif ItemDb.is_holdable(id):
 		side.add_child(UiKit.button("Put away" if survivor.held == id else "Take in hand", func() -> void:
 			if survivor.held == id:
@@ -183,6 +191,25 @@ func _build_bag() -> void:
 	side.add_child(UiKit.button("Drop 1", func() -> void: survivor.drop(id, 1)))
 	if survivor.inventory.count(id) > 1:
 		side.add_child(UiKit.button("Drop all", func() -> void: survivor.drop(id, survivor.inventory.count(id))))
+
+
+## What the survivor wears. Tap a piece to take it off.
+func _worn_row() -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var label := UiKit.label("Wearing", 18, UiKit.MUTED)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(label)
+	for place: String in survivor.worn:
+		var slot := ItemButton.new()
+		slot.custom_minimum_size = Vector2(60, 60)
+		slot.show_item(survivor.worn[place], 1)
+		slot.pressed.connect(func() -> void: survivor.take_off(place))
+		row.add_child(slot)
+	var armor := UiKit.label("Protection %d %%" % int(survivor.armor() * 100.0), 18, UiKit.MUTED)
+	armor.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(armor)
+	return row
 
 
 func _to_belt(id: String) -> void:
@@ -201,10 +228,16 @@ func _facts(item: Dictionary) -> String:
 	for entry: Array in [["hunger", "Food"], ["thirst", "Water"], ["health", "Health"]]:
 		if float(item.get(entry[0], 0.0)) != 0.0:
 			lines.append("%s %+d" % [entry[1], int(item[entry[0]])])
+	if item.has("stamina"):
+		lines.append("Energy %+d" % int(item["stamina"]))
+	if item.has("armor"):
+		lines.append("Protection %d %%" % int(float(item["armor"]) * 100.0))
 	if item.has("damage"):
-		lines.append("Damage %d" % int(item["damage"]))
+		lines.append("Damage %d%s" % [int(item["damage"]), " x %d" % item["pellets"] if item.has("pellets") else ""])
+	if item.has("mag"):
+		lines.append("Magazine %d, %s" % [item["mag"], "automatic" if item.get("auto", false) else "single shots"])
 	if item.has("ammo"):
-		lines.append("%s left: %d" % [ItemDb.title(item["ammo"]) + "s", survivor.inventory.count(item["ammo"])])
+		lines.append("%s left: %d" % [ItemDb.title(item["ammo"]), survivor.inventory.count(item["ammo"])])
 	lines.append("Weight %.2f kg each" % float(item["weight"]))
 	return "\n".join(lines)
 

@@ -9,6 +9,9 @@ var prompt: Callable               ## func(survivor) -> String. Empty text hides
 var use: Callable                  ## func(survivor) -> void
 var gesture := "gather"            ## Animation while holding. Empty for none.
 var active := true
+var item := ""                     ## Item id when taking it is all there is to do.
+var state := {}                    ## {"left": amount} for things that can be taken.
+var loot := false                  ## Guns, equipment and supplies: shown from further away.
 
 
 func _init(at: Vector3, prompt_: Callable, use_: Callable, seconds_ := 0.0, reach_ := 1.9) -> void:

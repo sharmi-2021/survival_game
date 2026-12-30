@@ -37,6 +37,7 @@ func _physics_process(delta: float) -> void:
 	if _find_wait <= 0.0:
 		_find_wait = 0.1
 		_find()
+		_take_ammo()
 	if not input.interact_held:
 		_must_release = false
 		hold_time = 0.0
@@ -53,6 +54,15 @@ func _physics_process(delta: float) -> void:
 		_must_release = used.seconds == 0.0
 		used.use.call(_survivor)
 		_find()
+
+
+## Ammunition is picked up by walking over it.
+func _take_ammo() -> void:
+	if _survivor.vitals.is_down:
+		return
+	for thing in _survivor.world.nearby(_body.global_position, 1.5):
+		if thing.item != "" and ItemDb.ITEMS[thing.item]["kind"] == "ammo" and _survivor.inventory.room_for(thing.item) > 0:
+			thing.use.call(_survivor)
 
 
 func _find() -> void:

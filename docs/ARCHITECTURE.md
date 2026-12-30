@@ -43,6 +43,7 @@ Milestones 1 and 3 exist. The rest is the plan, with the milestone that builds i
 - `PlayerInput` holds only a move vector, a run flag and a jump flag. `PlayerController` reads nothing else. In M2 the server fills the same fields from network packets.
 - Terrain, trees and rocks come from one seed, so a room only has to share a number instead of a map. Graphics quality never changes where a tree stands.
 - `Vitals`, `Inventory`, `Recipes` and `Combat` hold the rules without any drawing, so the match server can run them. **Until M2 they run on the player's own device, so they are not cheat-proof yet.**
+- A new gun needs only an entry in `ItemDb` (damage, magazine, rate, spread, sound) and a mesh with the same name in `tools/build_items.py`.
 - Movement runs in fixed physics ticks (60 per second), and drawing is interpolated separately.
 
 ## Payments: decide before M5
@@ -83,7 +84,7 @@ scripts/
     player_visual.gd          animation and footsteps
     camera_rig.gd             third-person camera
     survivor.gd               bag, item in hand, eating, crafting, building
-    combat.gd                 melee, bow and rifle hits
+    combat.gd                 melee, bow, guns, reloading, fishing
     interactor.gd             finds what the E button acts on
   items/
     item_db.gd                every item and its numbers
@@ -109,7 +110,7 @@ scripts/
   ui/
     main_menu.gd, game_hud.gd, settings_panel.gd,
     touch_controls.gd, compass.gd, ui_kit.gd,
-    survival_hud.gd, bag_panel.gd, item_button.gd
+    survival_hud.gd, minimap.gd, pickup_row.gd, bag_panel.gd, item_button.gd
 tests/                      automated play test
 tools/                      scripts that generate the assets
 docs/                       this folder

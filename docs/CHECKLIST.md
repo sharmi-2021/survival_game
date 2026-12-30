@@ -30,7 +30,12 @@ A milestone is finished when its tests pass and Jeeva has played it and agreed.
 - [x] Animals: grazing, fleeing, hunting players; footprints
 - [x] Hunting, fishing, fruit, water, wood, stone, leaves, healing plants
 - [x] Bag with places and weight, crafting, campfire, cooking, shelter, storage box
-- [x] Knife, axe, spear, bow, rifle, torch, fishing rod
+- [x] Knife, axe, spear, bow, torch, fishing rod
+- [x] Pistol, revolver, submachine gun, shotgun, assault rifle, machine gun, hunting rifle, sniper rifle with scope
+- [x] Magazines, reloading, spread, recoil, gentle aim help on touch screens
+- [x] Helmet, armour vest, large backpack, medical kit
+- [x] Shooter layout for phones: two fire buttons, aim, reload, quick eat, drink, heal and cook, pick-up list
+- [x] Small map with animals, supplies and chests
 - [x] Guided first goals with a compass mark
 - [x] Automated tests, browser build checked at desktop and phone size
 - [ ] Save progress (comes with accounts in Milestone 5)

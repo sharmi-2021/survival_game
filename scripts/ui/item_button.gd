@@ -7,6 +7,8 @@ var is_chosen := false:
 		is_chosen = value
 		queue_redraw()
 
+var is_quick := false                 ## Round, for the quick buttons.
+var caption := ""
 var _count := 0
 var _corner := ""
 var _picture: Texture2D
@@ -21,6 +23,10 @@ func _init() -> void:
 
 
 func show_item(id: String, count: int, corner := "") -> void:
+	if is_quick and not has_meta("round"):
+		set_meta("round", true)
+		for state: String in ["normal", "hover", "pressed"]:
+			(get_theme_stylebox(state) as StyleBoxFlat).set_corner_radius_all(40)
 	_picture = ItemDb.icon(id) if id != "" else null
 	_count = count
 	_corner = corner
@@ -30,9 +36,14 @@ func show_item(id: String, count: int, corner := "") -> void:
 
 func _draw() -> void:
 	if _picture:
-		draw_texture_rect(_picture, Rect2(Vector2.ONE * 6, size - Vector2.ONE * 12), false)
+		var edge := 11.0 if caption != "" else 6.0
+		draw_texture_rect(_picture, Rect2(Vector2(edge, 4.0 if caption != "" else edge), size - Vector2.ONE * edge * 2.0), false)
 	var font := UiKit.body_font()
-	if _count > 1:
+	if caption != "":
+		var wide := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		draw_string_outline(font, Vector2((size.x - wide) * 0.5, size.y - 5), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, 0.9))
+		draw_string(font, Vector2((size.x - wide) * 0.5, size.y - 5), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiKit.BONE)
+	elif _count > 1:
 		var text := str(_count)
 		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
 		draw_string_outline(font, Vector2(size.x - width - 6, size.y - 6), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 5, Color(0, 0, 0, 0.9))

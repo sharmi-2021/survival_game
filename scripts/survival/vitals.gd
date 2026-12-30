@@ -112,6 +112,7 @@ func fall(speed: float) -> void:
 func consume(item: Dictionary) -> void:
 	hunger = clampf(hunger + float(item.get("hunger", 0.0)), 0.0, 100.0)
 	thirst = clampf(thirst + float(item.get("thirst", 0.0)), 0.0, 100.0)
+	stamina = minf(100.0, stamina + float(item.get("stamina", 0.0)))
 	var healing := float(item.get("health", 0.0))
 	if healing < 0.0:
 		damage(-healing, "bad food")
