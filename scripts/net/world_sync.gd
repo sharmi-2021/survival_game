@@ -260,6 +260,7 @@ func _add_remote(id: int, at: Vector3) -> void:
 	body.terrain = stage.terrain
 	body.position = at
 	(body.get_node("Visual") as PlayerVisual).outfit = Color.WHITE.lerp(Net.color_of(id), 0.75)
+	(body.get_node("CameraRig/SpringArm3D/Camera3D") as Camera3D).current = false      # keep our own eyes
 	stage.players.add_child(body)
 	body.survivor.world = world
 	remotes[id] = body

@@ -10,3 +10,5 @@ went from 90 programs to 35.
 
 To rebuild the template: apply the patch to the `4.7.2-stable` source and run
 `scons platform=web target=template_release threads=no optimize=size`.
+
+Rooms need the modules `multiplayer`, `webrtc` and `websocket`, so do not switch those off to make it smaller.

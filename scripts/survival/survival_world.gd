@@ -124,8 +124,7 @@ func populate(start: Vector3, camp: Vector3, outposts_: Array[Vector3], gate_at:
 					break
 	_place_chests(camp)
 	await _place_loot(start, camp)
-	if not Net.is_client():
-		await wildlife.populate(start)
+	await wildlife.populate(start)
 	gate = Gate.new()
 	gate.world = self
 	gate.position = ground(gate_at)

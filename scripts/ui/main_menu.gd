@@ -107,8 +107,7 @@ func _build_menu() -> void:
 		_menu.add_child(button)
 		if newest:
 			_play = button
-	if OS.is_debug_build() or Net.url_value("friends") != "":        # still being tested
-		_menu.add_child(UiKit.button("Play with friends", func() -> void: _show_rooms()))
+	_menu.add_child(UiKit.button("Play with friends", func() -> void: _show_rooms()))
 	_menu.add_child(UiKit.button("Settings", _on_settings))
 	if not OS.has_feature("web") and not OS.has_feature("mobile"):
 		_menu.add_child(UiKit.button("Quit", get_tree().quit))
@@ -130,7 +129,7 @@ func _build_menu() -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(button)
 
-	var version := UiKit.label("Glow wall update  ·  v%s" % ProjectSettings.get_setting("application/config/version"), 15, UiKit.MUTED)
+	var version := UiKit.label("Friends update  ·  v%s" % ProjectSettings.get_setting("application/config/version"), 15, UiKit.MUTED)
 	version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	version.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	version.grow_vertical = Control.GROW_DIRECTION_BEGIN

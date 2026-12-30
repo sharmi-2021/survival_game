@@ -38,6 +38,17 @@ Milestones 1 and 3 exist. The rest is the plan, with the milestone that builds i
 3. Secret keys live only in server environment variables, never in this repository or in the exported game.
 4. A paid fifth to eighth player gets a join ticket only after the server has seen the verified payment.
 
+### How playing together works now
+
+Jeeva chose rooms without a server: one player's device is the host.
+
+- `scripts/net/room_link.gd` finds the devices. The public PeerJS broker (`0.peerjs.com`) passes on the first messages under the name `hundred-days-survivors-<number>`. After that WebRTC connects the devices directly, or through PeerJS' free relay when a network does not allow that. Both are free public services without a promise to stay available. `BROKER` and `ICE` are the only lines to change for our own.
+- `scripts/autoload/net.gd` (`Net`) knows the room, the players and the stage.
+- `scripts/net/world_sync.gd` keeps the stage equal. The host runs animals, enemies, time, supply drops and the gate, and sends snapshots 10 times a second. Every player sends their own body 15 times a second. Taken items, chests, buildings and walls are events that always pass through the host, who keeps the latest one per thing for players who come later.
+- Every stage is built from the same seed on each device, so only changes travel.
+- This is **not safe against cheating**: everybody's health and bag run on their own device. Paid slots and rankings need the server version above first.
+- An Android app will need the `webrtc-native` extension. Browsers have WebRTC built in.
+
 ### Multiplayer readiness already in M1
 
 - `PlayerInput` holds only a move vector, a run flag and a jump flag. `PlayerController` reads nothing else. In M2 the server fills the same fields from network packets.

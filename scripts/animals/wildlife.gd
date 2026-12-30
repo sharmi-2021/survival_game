@@ -29,6 +29,8 @@ func populate(start: Vector3) -> void:
 	_start = start
 	for kind: String in ["track_hoof", "track_paw"]:
 		_make_tracks(kind)
+	if Net.is_client():                    # the host sends the animals
+		return
 	for group: Array in GROUPS:
 		for i in int(group[1]):
 			_spawn_group(group[0], randi_range(group[2], group[3]), group[4])

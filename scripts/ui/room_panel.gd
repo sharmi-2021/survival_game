@@ -9,6 +9,8 @@ var _body := VBoxContainer.new()
 var _entry := ""
 var _status := ""
 
+static var _last_code := ""            ## To try the same room again after a problem.
+
 
 func _init() -> void:
 	add_theme_stylebox_override("panel", UiKit.box(Color(UiKit.INK, 0.94), Color(UiKit.BONE, 0.2), 1, 20))
@@ -55,13 +57,18 @@ func _show_choice() -> void:
 	name_row.add_child(UiKit.button("Other name", func() -> void:
 		Net.my_name = "%s %d" % [Net.NAMES.pick_random(), randi_range(1, 99)]
 		name_label.text = "Your name: %s" % Net.my_name))
-	var open := UiKit.button("Create room", _open_room, true)
+	var again := _status != "" and _last_code != ""
+	if again:
+		_body.add_child(UiKit.button("Try room %s again" % _last_code, func() -> void: join(_last_code), true))
+	var open := UiKit.button("Create room", _open_room, not again)
 	_body.add_child(open)
 	_body.add_child(UiKit.button("Join room", func() -> void:
 		_entry = ""
 		_show_keypad()))
 	_body.add_child(UiKit.button("Back", _close))
-	open.grab_focus.call_deferred()
+	(func() -> void:
+		if is_instance_valid(open) and open.is_inside_tree():
+			open.grab_focus()).call_deferred()
 
 
 func _open_room() -> void:
@@ -117,6 +124,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func join(code: String) -> void:
 	_status = ""
+	_last_code = code
 	_clear()
 	_body.add_child(UiKit.title("Joining room %s" % code, 38))
 	_line("Looking for your friend. This can take some seconds.", 19, UiKit.MUTED)
@@ -154,6 +162,7 @@ func _on_ended(why: String) -> void:
 
 
 func _leave() -> void:
+	_last_code = ""
 	Net.stop()
 	_show_choice()
 

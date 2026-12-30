@@ -79,3 +79,10 @@ The last one needs a copy of <https://github.com/makehumancommunity/makehuman> f
 | Browser build stays black | It was opened as a file. Serve it over HTTP as shown above. |
 | Slow on a phone or old laptop | **Settings > Graphics quality > Low**. |
 | Mouse does not turn the camera | Click once in the game window. |
+
+## Testing rooms
+
+`godot --headless --path . res://tests/net_test.tscn` starts three games on this computer that play together (about a minute).
+
+In browsers without internet: `npx peerjs --host 127.0.0.1 --port 9000 --path /`, then open the game with `?broker=9000`.
+A link with `?room=12345` joins that room.

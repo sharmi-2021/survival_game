@@ -15,16 +15,17 @@ A milestone is finished when its tests pass and Jeeva has played it and agreed.
 - [ ] Android build on a real phone
 - [x] First play test by Jeeva: browser froze while loading (fixed)
 
-## Milestone 2: play together (next)
+## Milestone 2: play together (waiting for play test)
 
-Jeeva chose the free way: one player hosts and shares a room code. The server version below stays the plan for later.
+Jeeva chose the free way: one player hosts and shares a room number. The server version stays the plan for later.
 
-- [ ] Nakama and PostgreSQL in Docker for development
-- [ ] Guest sign-in, username
-- [ ] Create room, invite code, join room
-- [ ] Headless Godot match server, 2 to 4 real players
-- [ ] Movement prediction and correction
-- [ ] Health, three lives, unconscious, revive, spectate
+- [x] Create room, share a link or a 5-digit number, join (also during a game), up to 4 players
+- [x] Everybody sees everybody move, sit, lie, change weapons, shoot and get hurt; name tags, dots on both maps
+- [x] One world: animals, enemies, supplies, chests, buildings, glow walls, day and night, gate, next stage
+- [x] A friend can help you up without losing a life
+- [x] Test with three games at once (`tests/net_test.tscn`) and with two browsers
+- [ ] First room between two real phones on mobile data
+- [ ] Later, with accounts: Nakama, PostgreSQL and a match server against cheating
 
 ## Milestone 3: survive (waiting for play test)
 

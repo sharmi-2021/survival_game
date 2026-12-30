@@ -31,7 +31,7 @@ var _token := "%x" % (randi() | 1)
 var _my_id := ""
 var _net_id := 1
 var _links: Dictionary[String, WebRTCPeerConnection] = {}   ## Broker id -> connection.
-var _was_open := false
+var _has_room := false                 ## Host: friends already know this number, so it must stay.
 var _beat := HEARTBEAT
 var _retry := 0.0
 var _join_left := INF
@@ -72,7 +72,6 @@ func _new_code() -> void:
 
 
 func _connect_broker() -> void:
-	_was_open = false
 	_socket = WebSocketPeer.new()
 	var error := _socket.connect_to_url("%s?key=peerjs&id=%s&token=%s&version=1.5.5" % [broker, _my_id, _token])
 	if error != OK:
@@ -85,10 +84,10 @@ func _broker_lost() -> void:
 	if not is_host and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		return                              # already playing, the broker is not needed any more
 	_tries += 1
-	if _tries > 3 and not (is_host and _was_open):
+	if _tries > 3 and not _has_room:
 		_fail("The meeting server cannot be reached. Check your internet connection and use the public page of the game")
 		return
-	_retry = 2.0 * _tries
+	_retry = minf(2.0 * _tries, 10.0)
 
 
 func _fail(why: String) -> void:
@@ -138,16 +137,16 @@ func _receive(message: Dictionary) -> void:
 	var payload: Dictionary = message["payload"] if message.get("payload") is Dictionary else {}
 	match message.get("type", ""):
 		"OPEN":
-			_was_open = true
 			_tries = 0
 			if is_host:
+				_has_room = true
 				opened.emit()
 			elif _links.is_empty():
 				_call_host()
 		"ID-TAKEN":
 			_socket.close()
 			_socket = null
-			if is_host and not _links.is_empty():
+			if _has_room:
 				_retry = 3.0                     # our own old line is still open
 			elif is_host:
 				_new_code()

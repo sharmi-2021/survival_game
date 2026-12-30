@@ -39,6 +39,14 @@ func spawn_point() -> Vector3:
 	return Vector3(x, terrain.height_at(x, SPAWN_Z) + 0.1, SPAWN_Z)
 
 
+## Friends start next to each other, not inside each other.
+func own_spawn_point() -> Vector3:
+	var seat: int = Net.players.get(Net.my_id(), {}).get("seat", 0)
+	var at := spawn_point() + [Vector3.ZERO, Vector3(1.7, 0, 0.3), Vector3(-1.7, 0, 0.3), Vector3(0.4, 0, 1.9)][seat] as Vector3
+	at.y = terrain.height_at(at.x, at.z) + 0.1
+	return at
+
+
 func camp_point() -> Vector3:
 	var x := terrain.river_x(SPAWN_Z) + 21.0
 	var z := SPAWN_Z - 7.0
@@ -177,7 +185,7 @@ func respawn() -> void:
 		var door: Vector3 = (world.home as BuiltTent).door()
 		player.teleport(door + Vector3.UP * 0.1, door - world.home.global_basis.z * 5.0)
 		return
-	var at := spawn_point()
+	var at := own_spawn_point()
 	player.teleport(at, Vector3(terrain.river_x(ForestTerrain.FALL_Z), at.y, ForestTerrain.FALL_Z))
 
 

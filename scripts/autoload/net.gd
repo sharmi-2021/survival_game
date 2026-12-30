@@ -19,6 +19,7 @@ var players: Dictionary[int, Dictionary] = {}   ## Id -> {"name", "seat"}.
 var my_name := ""
 var code := ""
 var is_running := false                ## A stage has been started.
+var opens_scenes := true               ## The tests build their stages themselves.
 var last_problem := ""                 ## Why the last game ended, for the menu.
 
 var _link: RoomLink
@@ -127,7 +128,7 @@ func stop(why := "") -> void:
 		old.close()
 	if why != "":
 		ended.emit(why)
-	if was_playing and why != "":
+	if was_playing and why != "" and opens_scenes:
 		SceneLoader.go_to(SceneLoader.MAIN_MENU)
 
 
@@ -197,6 +198,8 @@ func _start(index: int) -> void:
 func _enter(index: int) -> void:
 	sync.close()
 	Campaign.start(index)
+	if not opens_scenes:
+		return
 	while SceneLoader.is_busy():
 		await get_tree().process_frame
 	SceneLoader.go_to(SceneLoader.FOREST_STAGE)

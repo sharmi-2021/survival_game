@@ -4,7 +4,7 @@ An online 3D survival adventure for Android and desktop browsers, built with God
 
 **Play in the browser:** https://sharmi-2021.github.io/survival_game/
 
-**Current state: Milestones 1 and 3 of 7, and part of 4.** There are two stages to play alone: Danger Forest and Frozen Valley, with day and night, weather, armed enemies and a gate at the end. Milestone 3 was built before multiplayer (Milestone 2) at the owner's choice. Multiplayer, accounts and payments are not built yet; the main menu shows those entries disabled, with the milestone that brings them.
+**Current state: Milestones 1 to 3 of 7, and part of 4.** There are two stages to play alone or with up to three friends: Danger Forest and Frozen Valley, with day and night, weather, armed enemies and a gate at the end. Milestone 3 was built before multiplayer (Milestone 2) at the owner's choice. Multiplayer, accounts and payments are not built yet; the main menu shows those entries disabled, with the milestone that brings them.
 
 ## Run it
 
@@ -41,6 +41,14 @@ No plugins, add-ons or accounts are needed. [docs/SETUP.md](docs/SETUP.md) cover
 | Pause | Esc | Start | Pause button |
 
 Touch controls appear by themselves on phones. To try them on a PC with a touch screen, set **Settings > Touch controls > Always on**.
+
+## Play with friends
+
+1. One player taps **Play with friends > Create room** and then **Share the link**. The number of the room is shown too.
+2. The others tap the link, or choose **Join room** and type the number. They can also come in after the start.
+3. The host taps **Start**.
+
+Up to 4 can play. It is free and needs no account. The world runs on the host's device, so the host keeps the game open and in front. When the host leaves, the game ends for everybody. If a friend goes down, stand next to them and use the action button to help them up; they keep that life. More players bring more enemies. Everybody's own bag runs on their own device, so play with people you trust.
 
 ## First day
 
