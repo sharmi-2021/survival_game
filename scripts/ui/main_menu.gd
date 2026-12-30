@@ -37,6 +37,21 @@ func _ready() -> void:
 			(func() -> void: _show_rooms().join(room)).call_deferred()
 
 
+## Android's back button: close the open panel, or leave the game from the title.
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_WM_GO_BACK_REQUEST or _menu == null:
+		return
+	if _menu.visible:
+		get_tree().quit()
+	elif not Net.is_active():             # nobody should lose a room by accident
+		for panel in find_children("*", "PanelContainer", true, false):
+			if panel is SettingsPanel:
+				panel.close()                 # also saves
+			elif panel is RoomPanel:
+				Net.stop()                    # a room may still be opening
+				panel.closed.emit()
+
+
 func _show_rooms() -> RoomPanel:
 	_menu.hide()
 	var panel := RoomPanel.new()
