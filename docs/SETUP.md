@@ -9,7 +9,7 @@
 | Android build | Export templates, JDK 17, Android SDK (easiest through [Android Studio](https://developer.android.com/studio)) |
 | Changing generated assets (optional) | Python 3 with `pip install bpy numpy pillow scipy` |
 
-Milestone 1 uses **no plugins**. Nakama's Godot client joins in Milestone 2.
+One plugin is included: `addons/webrtc_native`, which lets the app and the desktop editor join rooms.
 
 ## Open and play
 
@@ -38,7 +38,10 @@ The game is on GitHub Pages: https://sharmi-2021.github.io/survival_game/. After
 2. In Godot, open **Editor Settings > Export > Android** and set **Java SDK Path** and **Android SDK Path**.
 3. On the phone, turn on Developer options and **USB debugging**, then connect it.
 4. Press the phone icon at the top right of the editor to install and run.
-   For a file you can share: **Project > Export > Android > Export Project**, with *Export With Debug* ticked.
+   For a file you can share: `GODOT=<path to godot> tools/build_android.sh <folder with the signing key>`.
+
+The signing key is kept outside this public repository. Every update must be signed with the same key and have a higher `version/code` in `export_presets.cfg`.
+The app needs a 64-bit phone with Android 7 or newer. App and browser players can share a room when both have the same `config/version`.
 
 The package name is `com.hundreddays.lastsurvivors`. Change it before the first Play Store upload if you want another one; it is fixed after that. Never commit your release keystore.
 

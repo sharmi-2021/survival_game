@@ -85,7 +85,7 @@ func _broker_lost() -> void:
 		return                              # already playing, the broker is not needed any more
 	_tries += 1
 	if _tries > 3 and not _has_room:
-		_fail("The meeting server cannot be reached. Check your internet connection and use the public page of the game")
+		_fail("The meeting server cannot be reached. Check your internet connection, then try again")
 		return
 	_retry = minf(2.0 * _tries, 10.0)
 

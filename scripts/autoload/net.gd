@@ -72,7 +72,7 @@ func open_room() -> void:
 	_link.may_join = func(their_version: String) -> String:
 		if players.size() >= MAX_PLAYERS:
 			return "This room is full"
-		return "" if their_version == version() else "You and your friend have different versions. Both reload the page"
+		return "" if their_version == version() else "You and your friend have different versions. Reload the page, or install the newest app"
 	_link.opened.connect(func() -> void:
 		code = _link.code
 		if players.is_empty():
