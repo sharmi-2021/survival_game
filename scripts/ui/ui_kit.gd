@@ -39,6 +39,8 @@ static func theme() -> Theme:
 		t.set_stylebox("pressed", type, box(Color(EMBER, 0.85)))
 		t.set_stylebox("disabled", type, box(Color("ffffff08")))
 		t.set_stylebox("focus", type, box(Color.TRANSPARENT, EMBER, 2))
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		t.set_stylebox(state, "CheckButton", StyleBoxEmpty.new())
 	t.set_stylebox("focus", "CheckButton", box(Color.TRANSPARENT, EMBER, 2))
 	t.set_stylebox("background", "ProgressBar", box(Color("ffffff1c"), Color.TRANSPARENT, 0, 0))
 	t.set_stylebox("fill", "ProgressBar", box(EMBER, Color.TRANSPARENT, 0, 0))

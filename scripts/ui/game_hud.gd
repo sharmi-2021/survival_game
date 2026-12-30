@@ -6,6 +6,7 @@ extends CanvasLayer
 @export var stage: ForestStage
 
 var _root: Control
+var _overlay: Control            # everything that disappears while paused
 var _compass: Compass
 var _touch: TouchControls
 var _fps: Label
@@ -21,10 +22,14 @@ func _ready() -> void:
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
+	_overlay = Control.new()
+	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_overlay)
 
 	_touch = TouchControls.new()
 	_touch.pause_requested.connect(pause)
-	_root.add_child(_touch)
+	_overlay.add_child(_touch)
 
 	_compass = Compass.new()
 	_compass.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
@@ -32,11 +37,12 @@ func _ready() -> void:
 	_compass.offset_right = 190
 	_compass.offset_top = 16
 	_compass.offset_bottom = 56
-	_root.add_child(_compass)
+	_overlay.add_child(_compass)
 
 	_fps = UiKit.label("", 16, UiKit.BONE)
 	_fps.position = Vector2(18, 12)
-	_root.add_child(_fps)
+	_fps.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	_overlay.add_child(_fps)
 
 	_hint = UiKit.label("", 19, UiKit.BONE)
 	_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -45,7 +51,7 @@ func _ready() -> void:
 	_hint.offset_bottom = -34
 	_hint.offset_top = -34
 	_hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
-	_root.add_child(_hint)
+	_overlay.add_child(_hint)
 
 	_root.hide()
 	stage.built.connect(_on_stage_built)
@@ -85,7 +91,7 @@ func _show_title() -> void:
 		line.add_theme_constant_override("shadow_offset_y", 2)
 		box.add_child(line)
 	box.modulate.a = 0.0
-	_root.add_child(box)
+	_overlay.add_child(box)
 	var tween := box.create_tween()
 	tween.tween_property(box, "modulate:a", 1.0, 0.9).set_delay(0.6)
 	tween.tween_property(box, "modulate:a", 0.0, 1.2).set_delay(3.2)
@@ -139,6 +145,7 @@ func pause() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_touch.release_all()
 	get_tree().paused = true
+	_overlay.hide()
 	_pause = Control.new()
 	_pause.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(_pause)
@@ -176,6 +183,7 @@ func resume() -> void:
 	GameSettings.save_to_disk()
 	_pause.queue_free()
 	_pause = null
+	_overlay.show()
 	get_tree().paused = false
 	if not GameSettings.use_touch_controls():
 		_capture_mouse()

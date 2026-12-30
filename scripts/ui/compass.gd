@@ -20,6 +20,7 @@ func _init() -> void:
 func _draw() -> void:
 	var font := UiKit.title_font()
 	var middle := size.x * 0.5
+	draw_rect(Rect2(middle - 150, 0, 300, 28), Color(0, 0, 0, 0.22))
 	for degrees in range(0, 360, 15):
 		var offset := wrapf(deg_to_rad(degrees) - heading, -PI, PI)
 		if absf(offset) > SPAN * 0.5:
