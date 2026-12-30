@@ -7,7 +7,7 @@ signal finished(text: String)
 
 ## text, events that must all have happened ("a|b" = one of them)
 const LIST: Array[Array] = [
-	["Open the two crates at the camp", ["opened"]],
+	["Open a crate at the camp and take what is inside", ["opened"]],
 	["Collect wood, stone and leaves from the ground", ["got_wood", "got_stone", "got_leaves"]],
 	["Open your bag and craft an axe or a spear", ["made_stone_axe|made_spear"]],
 	["Drink at the river, or fill your flask there", ["drank"]],
