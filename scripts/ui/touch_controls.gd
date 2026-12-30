@@ -12,6 +12,7 @@ signal map_requested
 const STICK_RADIUS := 82.0
 const DEAD_ZONE := 0.14
 const RUN_AT := 1.28                 ## Push this far past the ring to run.
+const NAMES := {"run": "Run", "sit": "Sit", "lie": "Lie", "jump": "Jump", "aim": "Aim", "reload": "Reload", "light": "Light", "bag": "Bag", "use": "Use", "wall": "Wall"}
 const MOVE_ACTIONS: Array[StringName] = [&"move_left", &"move_right", &"move_forward", &"move_back"]
 
 var player: PlayerController
@@ -48,17 +49,17 @@ func _margins() -> Vector2:
 func button_rects() -> Dictionary:
 	var m := _margins()
 	return {
-		"attack": Rect2(size.x - m.x - 202, size.y - m.y - 206, 118, 118),
+		"attack": Rect2(size.x - m.x - 204, size.y - m.y - 192, 118, 118),
 		"attack_left": Rect2(m.x, size.y - m.y - 312, 76, 76),
-		"aim": Rect2(size.x - m.x - 74, size.y - m.y - 230, 74, 74),
-		"jump": Rect2(size.x - m.x - 74, size.y - m.y - 142, 74, 74),
-		"run": Rect2(size.x - m.x - 152, size.y - m.y - 78, 68, 68),
-		"sit": Rect2(size.x - m.x - 66, size.y - m.y - 58, 60, 60),
-		"lie": Rect2(size.x - m.x - 344, size.y - m.y - 159, 60, 60),
+		"aim": Rect2(size.x - m.x - 78, size.y - m.y - 234, 78, 78),
+		"jump": Rect2(size.x - m.x - 78, size.y - m.y - 150, 78, 78),
+		"run": Rect2(m.x + 150, size.y - m.y - 290, 84, 84),
+		"sit": Rect2(size.x - m.x - 74, size.y - m.y - 66, 74, 74),
+		"lie": Rect2(size.x - m.x - 154, size.y - m.y - 66, 74, 74),
 		"light": Rect2(size.x - m.x - 210, m.y, 58, 58),
-		"wall": Rect2(size.x - m.x - 372, size.y - m.y - 238, 68, 68),
-		"reload": Rect2(size.x - m.x - 276, size.y - m.y - 160, 62, 62),
-		"use": Rect2(size.x - m.x - 296, size.y - m.y - 258, 84, 84),
+		"wall": Rect2(size.x - m.x - 372, size.y - m.y - 238, 70, 70),
+		"reload": Rect2(size.x - m.x - 282, size.y - m.y - 160, 70, 70),
+		"use": Rect2(size.x - m.x - 296, size.y - m.y - 254, 84, 84),
 		"pause": Rect2(size.x - m.x - 58, m.y, 58, 58),
 		"bag": Rect2(size.x - m.x - 134, m.y, 58, 58),
 	}
@@ -168,6 +169,7 @@ func _release(finger: int) -> void:
 	if finger == _stick_finger:
 		_stick_finger = -1
 		_stick_offset = Vector2.ZERO
+		_run_locked = false                  # letting go always stops
 		_apply_stick()
 	_pinch.erase(finger)
 	if finger == _look_finger:
@@ -186,20 +188,22 @@ func _button_down(button: String) -> void:
 			if player:
 				player.input.queue_jump()
 		"run":
-			_run_locked = not _run_locked
-			_apply_run(_run_locked)
+			_run_locked = not _run_locked and player != null and player.input.enabled
+			_apply_stick()
 		"attack", "attack_left":
 			if player and player.input.enabled:
 				player.input.attack_held = true
 		"aim":                               # a tap switches the sights on and off
 			if player and player.input.enabled:
 				player.input.aim_held = not player.input.aim_held
-		"sit":
+		"sit":                               # while running this is a slide
 			if player:
 				player.input.stance_pressed.emit(PlayerController.Stance.CROUCH)
+				_stop_run()
 		"lie":
 			if player:
 				player.input.stance_pressed.emit(PlayerController.Stance.PRONE)
+				_stop_run()
 		"light":
 			if player:
 				player.input.light_pressed.emit()
@@ -218,8 +222,15 @@ func _button_down(button: String) -> void:
 			pause_requested.emit()
 
 
+func _stop_run() -> void:
+	_run_locked = false
+	_apply_stick()
+
+
 func _apply_stick() -> void:
 	var raw := _stick_offset / STICK_RADIUS
+	if _run_locked and _stick_finger < 0:
+		raw = Vector2.UP                     # Run without the stick goes straight ahead
 	var value := raw.limit_length(1.0)
 	if value.length() < DEAD_ZONE:
 		value = Vector2.ZERO
@@ -273,7 +284,9 @@ func _process(_delta: float) -> void:
 		return
 	if player.input.aim_held and not player.combat.is_ranged():
 		player.input.aim_held = false
-	var now := [player.interactor.target, player.survivor.held, player.input.aim_held, player.stance, player.survivor.light_on, _is_shown("light"), _walls()]
+	if _run_locked and not player.input.enabled:
+		_stop_run()
+	var now := [_run_locked, player.interactor.target, player.survivor.held, player.input.aim_held, player.stance, player.survivor.light_on, _is_shown("light"), _walls()]
 	if now != _drawn_for:
 		_drawn_for = now
 		queue_redraw()
@@ -295,10 +308,20 @@ func _draw() -> void:
 		var rect: Rect2 = rects[button]
 		var c := rect.get_center()
 		var r := rect.size.x * 0.5
-		var on: bool = button in pressed or _is_on(button) or (button == "run" and _run_locked) or (button == "aim" and player != null and player.input.aim_held)
-		draw_circle(c, r, Color(UiKit.EMBER, 0.75) if on else Color(0, 0, 0, 0.34))
-		draw_arc(c, r, 0, TAU, 48, Color(UiKit.BONE, 0.6), 2.0, true)
-		_draw_icon(button, c, r * 0.40)
+		var on: bool = button in pressed or _is_on(button) or (button == "run" and Input.is_action_pressed(&"run")) or (button == "aim" and player != null and player.input.aim_held)
+		draw_circle(c, r, Color(UiKit.EMBER, 0.85) if on else Color(0.03, 0.04, 0.03, 0.52))
+		draw_arc(c, r - 1.0, 0, TAU, 48, Color(UiKit.BONE, 0.85), 2.5, true)
+		var title: String = NAMES.get(button, "")
+		if on and button in ["sit", "lie"] and _is_on(button):
+			title = "Stand"
+		if title == "":
+			_draw_icon(button, c, r * 0.40)
+			continue
+		_draw_icon(button, c - Vector2(0, r * 0.22), r * 0.34)
+		var font := UiKit.body_font()
+		var at := c + Vector2(-r, r * 0.62)
+		draw_string_outline(font, at, title, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 15, 4, Color(0, 0, 0, 0.8))
+		draw_string(font, at, title, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 15, Color.WHITE)
 
 
 func _is_on(button: String) -> bool:
@@ -321,9 +344,12 @@ func _draw_icon(button: String, c: Vector2, r: float) -> void:
 			draw_polyline([c + Vector2(-r, r * 0.25), c + Vector2(0, -r * 0.7), c + Vector2(r, r * 0.25)], color, 5.0, true)
 			draw_line(c + Vector2(-r * 0.8, r * 0.95), c + Vector2(r * 0.8, r * 0.95), color, 5.0, true)
 		"run":
-			for k in 2:
-				var x := (k - 0.75) * r * 1.1
-				draw_polyline([c + Vector2(x, -r * 0.8), c + Vector2(x + r * 0.8, 0), c + Vector2(x, r * 0.8)], color, 5.0, true)
+			var w := r * 0.36                  # a running person
+			draw_circle(c + Vector2(r * 0.42, -r * 1.05), r * 0.32, color)
+			draw_line(c + Vector2(r * 0.18, -r * 0.6), c + Vector2(-r * 0.12, r * 0.18), color, w * 1.25, true)
+			draw_polyline([c + Vector2(-r * 0.75, -r * 0.05), c + Vector2(-r * 0.5, -r * 0.55), c + Vector2(r * 0.15, -r * 0.55), c + Vector2(r * 0.5, -r * 0.1), c + Vector2(r * 0.95, -r * 0.3)], color, w * 0.75, true)
+			draw_polyline([c + Vector2(-r * 0.12, r * 0.15), c + Vector2(r * 0.5, r * 0.4), c + Vector2(r * 0.38, r * 1.1)], color, w, true)
+			draw_polyline([c + Vector2(-r * 0.12, r * 0.15), c + Vector2(-r * 0.4, r * 0.7), c + Vector2(-r * 1.05, r * 0.75)], color, w, true)
 		"sit":                             # a person sitting on one knee
 			draw_circle(c + Vector2(-r * 0.05, -r * 0.95), r * 0.34, color)
 			draw_line(c + Vector2(-r * 0.1, -r * 0.45), c + Vector2(-r * 0.3, r * 0.4), color, r * 0.42, true)
@@ -343,7 +369,7 @@ func _draw_icon(button: String, c: Vector2, r: float) -> void:
 				var tall := r * (1.35 if k == 1 else 1.1)
 				draw_rect(Rect2(c + Vector2((k - 1.5) * r * 0.72 + 1.5, r * 0.55 - tall), Vector2(r * 0.72 - 3.0, tall)), Color("6ff0dc"))
 			var font := UiKit.title_font()
-			draw_string(font, c + Vector2(-r * 1.5, r * 1.75), str(_walls()), HORIZONTAL_ALIGNMENT_CENTER, r * 3.0, 20, color)
+			draw_string(font, c + Vector2(r * 1.2, r * 0.3), str(_walls()), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, color)
 		"attack_left":
 			_draw_bullet(c, r)
 		"aim":

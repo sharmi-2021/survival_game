@@ -404,6 +404,7 @@ func take_damage(amount: float, from: Vector3) -> void:
 
 func _die() -> void:
 	_set_state(State.DEAD, 1.0)
+	global_position.y = wildlife.world.terrain.height_at(global_position.x, global_position.z)
 	_animations.play("die", 0.1)
 	if _info["call"] != "":
 		_call_wait = 0.0

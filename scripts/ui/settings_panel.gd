@@ -28,6 +28,7 @@ func _ready() -> void:
 	scroll.add_child(_rows)
 
 	_choice("Graphics quality", ["Low", "Medium", "High"], GameSettings.quality, func(i: int) -> void: GameSettings.quality = i)
+	_choice("Sharpness", ["Automatic", "Smooth", "HD", "Full HD"], GameSettings.picture, func(i: int) -> void: GameSettings.picture = i)
 	_toggle("Show frame rate", GameSettings.show_fps, func(on: bool) -> void: GameSettings.show_fps = on)
 	_choice("Touch controls", ["Automatic", "Always on", "Off"], GameSettings.touch_mode, func(i: int) -> void: GameSettings.touch_mode = i)
 	_slider("Look sensitivity", 0.2, 3.0, GameSettings.look_sensitivity, func(v: float) -> void: GameSettings.look_sensitivity = v)

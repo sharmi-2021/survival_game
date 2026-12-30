@@ -10,6 +10,7 @@ A milestone is finished when its tests pass and Jeeva has played it and agreed.
 - [x] Survivor with idle, walk, run, jump, fall and land animations
 - [x] Third-person camera with collision and zoom
 - [x] Keyboard and mouse, gamepad, touch
+- [x] Named Run, Sit, Lie and Jump buttons, slide, automatic sharpness, 30 game steps on phones
 - [x] Automated play test
 - [x] Browser build, tested in Chrome at desktop and phone size
 - [ ] Android build on a real phone

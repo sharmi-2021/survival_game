@@ -1,7 +1,7 @@
 extends Node
 ## Plays the real stage without a window and checks the result.
 ##   godot --headless --path . res://tests/test_runner.tscn
-## Add `-- touch camera` to run only those tests. Exit code 0 = all passed.
+## Add `-- touch camera` to run only those tests, and `phone_steps` for 30 steps a second. Exit code 0 = all passed.
 
 var _failed := 0
 var _passed := 0
@@ -9,6 +9,8 @@ var _stage: ForestStage
 
 
 func _ready() -> void:
+	if OS.get_cmdline_user_args().has("phone_steps"):      # the step rate of phones
+		Engine.physics_ticks_per_second = 30
 	await get_tree().process_frame
 	_test_settings()
 	await _test_terrain()
@@ -21,7 +23,7 @@ func _ready() -> void:
 	_stage.world.enemies.process_mode = PROCESS_MODE_DISABLED
 	Campaign.path = "user://campaign_test_%d.json" % OS.get_process_id()
 	var only := OS.get_cmdline_user_args()
-	for test: String in ["walk_and_run", "jump", "tree_blocks", "steep_rock", "wading", "camera", "touch", "pause", "fall_recovery",
+	for test: String in ["walk_and_run", "jump", "tree_blocks", "steep_rock", "wading", "camera", "touch", "run_button", "slide", "picture", "pause", "fall_recovery",
 			"inventory", "vitals", "gathering", "chest", "crafting", "placing", "water", "melee", "chopping", "bow", "rifle", "auto_gun", "scope", "equipment", "loot", "quick_buttons", "map", "supply_drop", "touch_shooter", "carcass", "fishing", "herd", "wolf", "bag_screen", "collapse",
 			"stances", "night", "tent", "enemy_sight", "enemy_fight", "red_aim", "glow_wall", "calm_enemies", "camps", "gate", "campaign"]:
 		if only.is_empty() or test in only:
@@ -40,7 +42,7 @@ func check(ok: bool, what: String) -> void:
 
 
 func ticks(count: int) -> void:
-	for i in count:
+	for i in maxi(1, count * Engine.physics_ticks_per_second / 60):
 		await get_tree().physics_frame
 
 
@@ -337,6 +339,105 @@ func _test_touch() -> void:
 	check(player.horizontal_speed() < 0.1, "letting go stops the player")
 	GameSettings.touch_mode = GameSettings.TouchMode.AUTO
 	GameSettings.changed.emit()
+
+
+func _test_run_button() -> void:
+	print("Run, sit and lie buttons")
+	var place := _open_ground()
+	GameSettings.touch_mode = GameSettings.TouchMode.ON
+	GameSettings.changed.emit()
+	await settle(place[0], place[1])
+	var player := _stage.player
+	var pads: TouchControls = _stage.get_node("Hud")._touch
+	var to_screen := pads.get_viewport().get_final_transform()
+	var rects := pads.button_rects()
+	var names := rects.keys()
+	for i in names.size():
+		for k in i:
+			var a: Rect2 = rects[names[i]]
+			var b: Rect2 = rects[names[k]]
+			if a.get_center().distance_to(b.get_center()) < (a.size.x + b.size.x) * 0.5:
+				check(false, "%s and %s do not cover each other" % [names[i], names[k]])
+	_touch(0, to_screen * (rects["run"] as Rect2).get_center(), true)
+	_touch(0, Vector2.ZERO, false)
+	await ticks(60)
+	check(player.horizontal_speed() > PlayerController.WALK_SPEED * 1.6, "one tap on Run runs ahead without the stick (%.1f m/s)" % player.horizontal_speed())
+	_touch(0, to_screen * (rects["run"] as Rect2).get_center(), true)
+	_touch(0, Vector2.ZERO, false)
+	await ticks(60)
+	check(player.horizontal_speed() < 0.1, "a second tap stops")
+	for entry: Array in [["sit", PlayerController.Stance.CROUCH], ["lie", PlayerController.Stance.PRONE]]:
+		_touch(0, to_screen * (rects[entry[0]] as Rect2).get_center(), true)
+		_touch(0, Vector2.ZERO, false)
+		await ticks(20)
+		check(player.stance == entry[1], "the %s button works" % entry[0])
+	_touch(0, to_screen * (rects["lie"] as Rect2).get_center(), true)
+	_touch(0, Vector2.ZERO, false)
+	await ticks(5)
+	check(player.stance == PlayerController.Stance.STAND, "the same button stands up again")
+	_touch(0, to_screen * (rects["run"] as Rect2).get_center(), true)
+	_touch(0, Vector2.ZERO, false)
+	await ticks(50)
+	_touch(0, to_screen * (rects["sit"] as Rect2).get_center(), true)
+	_touch(0, Vector2.ZERO, false)
+	await ticks(90)
+	check(player.stance == PlayerController.Stance.CROUCH and player.horizontal_speed() < 0.1, "Sit while running ends sitting still")
+	player.set_stance(PlayerController.Stance.STAND)
+	GameSettings.touch_mode = GameSettings.TouchMode.AUTO
+	GameSettings.changed.emit()
+
+
+func _test_slide() -> void:
+	print("Slide")
+	var place := _open_ground()
+	await settle(place[0], place[1])
+	var player := _stage.player
+	Input.action_press(&"move_forward")
+	Input.action_press(&"run")
+	await ticks(60)
+	var from := player.global_position
+	player.input.stance_pressed.emit(PlayerController.Stance.CROUCH)
+	await ticks(20)
+	check(player.is_sliding() and player.stance == PlayerController.Stance.CROUCH, "sitting down while running slides")
+	await ticks(25)
+	check(from.distance_to(player.global_position) > 3.0, "the slide goes %.1f m" % from.distance_to(player.global_position))
+	await ticks(20)
+	check(player.stance == PlayerController.Stance.STAND and player.is_running(), "holding run gets up and runs on")
+	Input.action_release(&"move_forward")
+	Input.action_release(&"run")
+
+
+func _test_picture() -> void:
+	print("Sharpness")
+	var keeper: PictureKeeper = GameSettings.get_node("PictureKeeper")
+	var level := GameSettings.auto_level
+	var feed := func(rate: float, seconds: float) -> void:
+		for i in int(rate * seconds):
+			keeper.feed(1.0 / rate)
+	GameSettings.path = "user://settings_picture_test.cfg"
+	GameSettings.auto_level = 4
+	keeper.watch(null)
+	feed.call(30.0, 9.5)
+	check(GameSettings.auto_level == 3, "a slow picture gets fewer lines")
+	feed.call(50.0, 12.0)
+	check(GameSettings.auto_level == 3, "good enough stays as it is")
+	feed.call(60.0, 30.0)
+	check(GameSettings.auto_level == 3, "what was too slow is not tried again")
+	GameSettings.auto_level = 1
+	keeper.watch(null)
+	feed.call(60.0, 45.0)
+	check(GameSettings.auto_level == 4, "a fast device gets the sharpest picture")
+	keeper.watch(null)
+	feed.call(25.0, 14.0)
+	check(GameSettings.auto_level == 4 and Engine.physics_ticks_per_second == 30, "when fewer lines do not help, it stays sharp and takes fewer steps")
+	Engine.physics_ticks_per_second = 60
+	GameSettings.picture = GameSettings.Picture.HD
+	check(GameSettings.lines() == 720, "HD is 720 lines")
+	GameSettings.picture = GameSettings.Picture.AUTO
+	GameSettings.auto_level = level
+	GameSettings.path = GameSettings.DEFAULT_PATH
+	GameSettings.apply_picture()
+	DirAccess.remove_absolute("user://settings_picture_test.cfg")
 
 
 func _test_pause() -> void:
@@ -1013,6 +1114,8 @@ func _test_herd() -> void:
 	for animal in wildlife.animals:
 		if _stage.terrain.shore_distance(animal.global_position.x, animal.global_position.z) < 0.0 or absf(animal.global_position.y - _stage.terrain.height_at(animal.global_position.x, animal.global_position.z)) > 0.05:
 			bad += 1
+			print("  %s %s: %.2f m from the water, %.2f m above the ground" % [animal.kind, Animal.State.keys()[animal.state], _stage.terrain.shore_distance(animal.global_position.x, animal.global_position.z),
+				animal.global_position.y - _stage.terrain.height_at(animal.global_position.x, animal.global_position.z)])
 	check(bad == 0, "every animal stands on dry ground")
 	wildlife.remove(a)
 	wildlife.remove(b)
@@ -1509,12 +1612,13 @@ func _test_gate() -> void:
 	check(gate.start(survivor) and gate.state == Gate.State.OPENING, "three keys start the motor")
 	player.teleport(gate.front(), gate.global_position)
 	var most := 0
-	for i in 60 * 84:
+	var second := Engine.physics_ticks_per_second
+	for i in second * 84:
 		player.vitals.health = 100.0
-		if i % 60 == 0:
+		if i % second == 0:
 			most = maxi(most, world.enemies.alive())
 		await get_tree().physics_frame
-		if i % 400 == 0:
+		if i % (second * 20 / 3) == 0:
 			for enemy in world.enemies.enemies.duplicate():
 				if not enemy.is_dead() and enemy != gate.commander:
 					enemy.take_damage(1000.0, player.global_position)

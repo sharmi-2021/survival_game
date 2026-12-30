@@ -113,3 +113,9 @@ func _place(at: Vector3) -> void:
 	global_position = at + Vector3.UP * _eye + turn.x * (0.0 if scoped else maxf(SHOULDER * clampf(_zoom_now / 3.0, 0.5, 1.0), lerpf(0.9, 0.7, ads) * aim))
 	arm.rotation = Vector3(pitch, yaw, 0.0)
 	arm.spring_length = _zoom_now
+	# the arm looks for obstacles once per game step, so check the ground every frame
+	if _target.terrain and not scoped:
+		var eye := camera.global_position
+		var ground: float = _target.terrain.height_at(eye.x, eye.z) + 0.15
+		if eye.y < ground:
+			camera.global_position.y = ground

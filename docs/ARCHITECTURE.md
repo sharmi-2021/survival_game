@@ -86,6 +86,7 @@ scenes/
 scripts/
   autoload/                 always loaded
     game_settings.gd          options and quality presets
+    picture_keeper.gd         automatic sharpness: fewer lines when slow, more when fast
     scene_loader.gd           loading screen and scene changes
     sound_bank.gd             short sounds
   core/layers.gd            physics layer names

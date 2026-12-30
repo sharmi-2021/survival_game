@@ -84,7 +84,7 @@ The last one needs a copy of <https://github.com/makehumancommunity/makehuman> f
 |---|---|
 | "Failed to load script" right after cloning | Let the first import finish, then reopen the project. |
 | Browser build stays black | It was opened as a file. Serve it over HTTP as shown above. |
-| Slow on a phone or old laptop | **Settings > Graphics quality > Low**. |
+| Slow on a phone or old laptop | **Settings > Graphics quality > Low**, and **Sharpness > Smooth**. Automatic sharpness adjusts itself while you play. |
 | Mouse does not turn the camera | Click once in the game window. |
 
 ## Testing rooms

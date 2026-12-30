@@ -21,7 +21,8 @@ No plugins, add-ons or accounts are needed. [docs/SETUP.md](docs/SETUP.md) cover
 |---|---|---|---|
 | Move | WASD or arrow keys | Left stick | Left thumb, stick appears where you touch |
 | Look | Mouse (click to capture) | Right stick | Drag on the right side |
-| Run | Hold Shift | B, or press left stick | Run button, or push the stick far out |
+| Run | Hold Shift | B, or press left stick | Run button (one tap runs straight ahead), or push the stick far out |
+| Slide | V while running | | Sit while running |
 | Jump | Space | A | Jump button |
 | Sit (crouch) | V | | Sitting person button |
 | Lie down | Z | | Lying person button |

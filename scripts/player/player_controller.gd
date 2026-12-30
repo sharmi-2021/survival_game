@@ -16,6 +16,8 @@ const AIR_CONTROL := 3.0
 const AIM_SPEED := 1.5
 const CROUCH_SPEED := 1.45
 const CRAWL_SPEED := 0.65
+const SLIDE_SPEED := 7.4             ## Sitting down while running slides.
+const SLIDE_TIME := 0.75
 const HEIGHTS: Array[float] = [1.76, 1.15, 0.64]     ## Body height per stance.
 const EYES: Array[float] = [1.52, 1.02, 0.46]
 const TURN_SPEED := 11.0
@@ -40,6 +42,7 @@ var _buffer := 0.0
 var _was_on_floor := true
 var _last_fall_speed := 0.0
 var _face_time := 0.0
+var _slide := 0.0
 var _shape: CapsuleShape3D
 
 @onready var input: PlayerInput = $Input
@@ -64,7 +67,7 @@ func _ready() -> void:
 			part.process_mode = Node.PROCESS_MODE_DISABLED
 	_shape = ($Collision.shape as CapsuleShape3D).duplicate()
 	$Collision.shape = _shape
-	input.stance_pressed.connect(func(wanted: int) -> void: set_stance(Stance.STAND if stance == wanted else wanted as Stance))
+	input.stance_pressed.connect(_on_stance_pressed)
 
 
 func teleport(to: Vector3, look_at_point: Vector3) -> void:
@@ -75,6 +78,15 @@ func teleport(to: Vector3, look_at_point: Vector3) -> void:
 	visual.rotation.y = yaw
 	camera_rig.snap(yaw)
 	reset_physics_interpolation()
+
+
+func _on_stance_pressed(wanted: int) -> void:
+	_slide = SLIDE_TIME if wanted == Stance.CROUCH and stance == Stance.STAND and is_running() and water_depth < 0.2 else 0.0
+	set_stance(Stance.STAND if stance == wanted else wanted as Stance)
+
+
+func is_sliding() -> bool:
+	return _slide > 0.0
 
 
 ## Stand, sit down low or lie flat. Not possible in deep water.
@@ -175,12 +187,17 @@ func _update_walk(delta: float) -> void:
 	var yaw := camera_rig.yaw
 	var direction := Vector3(input.move.x, 0.0, input.move.y).rotated(Vector3.UP, yaw)
 	var top_speed := RUN_SPEED if input.run and not vitals.is_winded else WALK_SPEED
-	if stance != Stance.STAND and (input.run or water_depth > 0.7) and direction.length() > 0.5 and not vitals.is_winded:
+	_slide = maxf(0.0, _slide - delta) if stance == Stance.CROUCH else 0.0
+	if _slide > 0.0:                       # straight on, slower and slower
+		direction = visual.global_basis * Vector3.FORWARD
+		direction.y = 0.0
+		direction = direction.normalized()
+	elif stance != Stance.STAND and (input.run or water_depth > 0.7) and direction.length() > 0.5 and not vitals.is_winded:
 		set_stance(Stance.STAND)
 	if combat.is_aiming():
 		top_speed = AIM_SPEED
 	if stance == Stance.CROUCH:
-		top_speed = minf(top_speed, CROUCH_SPEED)
+		top_speed = minf(top_speed, CROUCH_SPEED) if _slide <= 0.0 else lerpf(CROUCH_SPEED, SLIDE_SPEED, sqrt(_slide / SLIDE_TIME))
 	elif stance == Stance.PRONE:
 		top_speed = 0.0 if combat.is_aiming() else CRAWL_SPEED
 	top_speed *= 1.0 - 0.62 * _wade_factor()

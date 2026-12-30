@@ -187,7 +187,7 @@ func grown(id: String) -> void:
 func _physics_process(delta: float) -> void:
 	if not is_open() or stage.player == null:
 		return
-	_tick += 1
+	_tick += 60 / Engine.physics_ticks_per_second    # as many messages at every step rate
 	if _tick % STATE_TICKS == 0 and (Net.is_host() and not _ready_peers.is_empty() or Net.is_client()):
 		_state.rpc(_my_state())
 	if Net.is_host():

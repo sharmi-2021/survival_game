@@ -97,7 +97,8 @@ func pace_at(at: Vector3) -> int:
 		nearest_sq = minf(nearest_sq, survivor.body.global_position.distance_squared_to(at))
 	if nearest_sq < 32.0 * 32.0:
 		return 1
-	return 2 if nearest_sq < 55.0 * 55.0 else 4
+	var skip := 2 if nearest_sq < 55.0 * 55.0 else 4
+	return maxi(1, skip * Engine.physics_ticks_per_second / 60)
 
 
 func nearest_survivor(at: Vector3) -> Survivor:

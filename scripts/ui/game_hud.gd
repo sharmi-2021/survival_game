@@ -18,6 +18,7 @@ var _big_map: MapPanel
 var _down: Control
 var _done: Control
 var _was_captured := false
+var _keys: KeyHints
 
 
 func _ready() -> void:
@@ -37,6 +38,10 @@ func _ready() -> void:
 	_touch.bag_requested.connect(func() -> void: open_bag())
 	_touch.map_requested.connect(open_map)
 	_overlay.add_child(_touch)
+
+	_keys = KeyHints.new()
+	_keys.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_overlay.add_child(_keys)
 
 	_survival = SurvivalHud.new()
 	_survival.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -72,12 +77,15 @@ func _ready() -> void:
 
 func _refresh() -> void:
 	_touch.visible = GameSettings.use_touch_controls()
+	_keys.visible = not _touch.visible
 	_fps.visible = GameSettings.show_fps
 
 
 func _on_stage_built() -> void:
+	(GameSettings.get_node("PictureKeeper") as PictureKeeper).watch(stage)
 	_touch.player = stage.player
 	_touch.hud = _survival
+	_keys.player = stage.player
 	var survivor := stage.player.survivor
 	_survival.follow(survivor)
 	survivor.open_requested.connect(open_bag)
@@ -131,7 +139,7 @@ func _process(_delta: float) -> void:
 	_compass.goal_color = SurvivalHud.WAY if _survival.waypoint else UiKit.EMBER
 	_compass.goal = INF if goal == Vector3.INF else -atan2(-to.x, -to.z)
 	if _fps.visible:
-		_fps.text = "%d fps" % Engine.get_frames_per_second()
+		_fps.text = "%d fps   %dp" % [Engine.get_frames_per_second(), roundi(minf(get_window().size.x, get_window().size.y) * get_viewport().scaling_3d_scale)]
 	# A browser releases the mouse on Esc by itself, without a key event.
 	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	if _was_captured and not captured and _pause == null and _bag == null and _big_map == null and _down == null and _done == null and OS.has_feature("web"):
