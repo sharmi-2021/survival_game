@@ -6,6 +6,7 @@ signal changed
 enum Quality { LOW, MEDIUM, HIGH }
 enum TouchMode { AUTO, ON, OFF }
 
+const MOBILE_UI_SCALE := 1.25      ## Larger text and buttons on small screens.
 const DEFAULT_PATH := "user://settings.cfg"
 const BUSES: Array[String] = ["Master", "Music", "Effects", "Ambience"]
 
@@ -78,6 +79,7 @@ func apply_audio() -> void:
 
 func apply() -> void:
 	apply_audio()
+	get_window().content_scale_factor = MOBILE_UI_SCALE if is_mobile() else 1.0
 	var viewport := get_viewport()
 	if viewport:
 		viewport.scaling_3d_scale = preset()["render_scale"]

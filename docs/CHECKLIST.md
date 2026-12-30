@@ -11,7 +11,7 @@ A milestone is finished when its tests pass and Jeeva has played it and agreed.
 - [x] Third-person camera with collision and zoom
 - [x] Keyboard and mouse, gamepad, touch
 - [x] Automated play test
-- [x] Browser build
+- [x] Browser build, tested in Chrome at desktop and phone size
 - [ ] Android build on a real phone
 - [ ] Play test by Jeeva
 

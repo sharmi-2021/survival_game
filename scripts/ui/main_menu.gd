@@ -68,7 +68,7 @@ func _build_menu() -> void:
 	_menu.alignment = BoxContainer.ALIGNMENT_CENTER
 	_menu.add_theme_constant_override("separation", 10)
 	add_child(_menu)
-	var heading := UiKit.title("100 DAYS", 92)
+	var heading := UiKit.title("100 DAYS", 66 if GameSettings.is_mobile() else 92)
 	heading.add_theme_constant_override("line_spacing", -20)
 	_menu.add_child(heading)
 	_menu.add_child(UiKit.title("The Last Survivors", 32))
@@ -79,7 +79,7 @@ func _build_menu() -> void:
 	_play = UiKit.button("Play: Danger Forest", _on_play, true)
 	_menu.add_child(_play)
 	_menu.add_child(UiKit.button("Settings", _on_settings))
-	if not OS.has_feature("web"):
+	if not OS.has_feature("web") and not OS.has_feature("mobile"):
 		_menu.add_child(UiKit.button("Quit", get_tree().quit))
 
 	var note := UiKit.label("Still to come", 17, UiKit.MUTED)
