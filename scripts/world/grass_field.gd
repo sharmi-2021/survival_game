@@ -28,10 +28,10 @@ func clear() -> void:
 	_cells.clear()
 
 
-## Builds every cell in range at once. Used behind the loading screen.
+## Builds every cell in range. Coroutine, used behind the loading screen.
 func fill(center: Vector3) -> void:
 	while _grow_nearest(center):
-		pass
+		await Pace.breathe()
 
 
 func _process(_delta: float) -> void:

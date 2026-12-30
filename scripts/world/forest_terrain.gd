@@ -98,11 +98,13 @@ func _compute_height(x: float, z: float) -> float:
 	return lerpf(bank, base, smoothstep(0.8, 15.0, shore))
 
 
+## Coroutine: lets frames pass while it works.
 func compute_heights() -> void:
 	var side := CELLS + 1
 	_heights.resize(side * side)
 	for iz in side:
 		var z := iz * CELL - HALF
+		await Pace.breathe()
 		for ix in side:
 			_heights[iz * side + ix] = _compute_height(ix * CELL - HALF, z)
 

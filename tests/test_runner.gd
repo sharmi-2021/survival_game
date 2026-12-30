@@ -11,7 +11,7 @@ var _stage: ForestStage
 func _ready() -> void:
 	await get_tree().process_frame
 	_test_settings()
-	_test_terrain()
+	await _test_terrain()
 	_stage = load("res://scenes/world/forest_stage.tscn").instantiate()
 	add_child(_stage)
 	await _stage.build(func(_v: float, _s: String) -> void: pass)
@@ -82,9 +82,9 @@ func _test_terrain() -> void:
 	var a := ForestTerrain.new()
 	var b := ForestTerrain.new()
 	a.setup(77)
-	a.compute_heights()
+	await a.compute_heights()
 	b.setup(77)
-	b.compute_heights()
+	await b.compute_heights()
 	var same := true
 	for i in 200:
 		var x := randf_range(-155, 155)
@@ -92,7 +92,7 @@ func _test_terrain() -> void:
 		same = same and a.height_at(x, z) == b.height_at(x, z)
 	check(same, "the same seed gives the same land")
 	b.setup(78)
-	b.compute_heights()
+	await b.compute_heights()
 	check(a.height_at(40, 40) != b.height_at(40, 40), "another seed gives other land")
 	var dry := true
 	for z in range(-140, 90, 5):

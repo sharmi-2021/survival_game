@@ -104,3 +104,11 @@ Later milestones add `scripts/net/` (M2), `scripts/survival/`, `scripts/animals/
 - Trees, plants and rocks are drawn as MultiMeshes in 36 map regions. Trees swap to light versions with distance.
 - Grass exists only around the camera and is created as you walk.
 - Low, Medium and High change resolution scale, shadows, grass and draw distance. Phones start on Low, browsers on Medium, desktop on High.
+
+## Loading without freezing the page
+
+A browser shows "This page isn't responding" when one frame takes too long. Three rules prevent that:
+
+- `scripts/world/graphics_warmup.gd` draws one object per material, one per frame, behind the loading screen. **A new shader must be added to its list.**
+- Long loops call `await Pace.breathe()` (`scripts/core/pace.gd`), which lets a frame pass every 24 ms.
+- The shared browser build uses the engine patch in `tools/engine/`.

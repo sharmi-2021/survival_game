@@ -51,6 +51,7 @@ func place_trees(clearings: Array[Vector3]) -> void:
 		shapes[tree] = cylinder
 	var steps := int(half * 2.0 / TREE_SPACING)
 	for iz in steps:
+		await Pace.breathe()
 		for ix in steps:
 			var x := -half + (ix + _rng.randf_range(0.1, 0.9)) * TREE_SPACING
 			var z := -half + (iz + _rng.randf_range(0.1, 0.9)) * TREE_SPACING
@@ -84,8 +85,8 @@ func place_trees(clearings: Array[Vector3]) -> void:
 
 
 func place_undergrowth(clearings: Array[Vector3]) -> void:
-	_scatter("bush", 620, 0.7, 1.35, 1.5, 0.78, clearings, 0.6)
-	_scatter("fern", 2600, 0.7, 1.5, 0.9, 0.72, clearings, 0.55)
+	await _scatter("bush", 620, 0.7, 1.35, 1.5, 0.78, clearings, 0.6)
+	await _scatter("fern", 2600, 0.7, 1.5, 0.9, 0.72, clearings, 0.55)
 
 
 func place_rocks(clearings: Array[Vector3]) -> void:
@@ -93,6 +94,7 @@ func place_rocks(clearings: Array[Vector3]) -> void:
 	for rock: String in ["rock_a", "rock_b", "rock_c"]:
 		hulls[rock] = ForestKit.mesh(rock).create_convex_shape(true, true)
 	for i in 420:
+		await Pace.breathe()
 		var rock: String = ["rock_a", "rock_b", "rock_c"][i % 3]
 		var x: float
 		var z: float
@@ -144,6 +146,8 @@ func place_rocks(clearings: Array[Vector3]) -> void:
 
 func _scatter(kind: String, count: int, smallest: float, biggest: float, shore: float, flatness: float, clearings: Array[Vector3], clearing_scale: float) -> void:
 	for i in count:
+		if i % 16 == 0:
+			await Pace.breathe()
 		var x := _rng.randf_range(-145.0, 145.0)
 		var z := _rng.randf_range(-145.0, 145.0)
 		var size := _rng.randf_range(smallest, biggest)
@@ -175,6 +179,7 @@ func _add(kind: String, place: Transform3D) -> void:
 ## Turns the collected transforms into MultiMeshes (one draw call per surface).
 func commit() -> void:
 	for key: String in _groups:
+		await Pace.breathe()
 		var kind := key.get_slice("|", 0)
 		var places: Array = _groups[key]
 		if kind in ["bush", "fern"]:

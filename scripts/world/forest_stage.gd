@@ -42,24 +42,31 @@ func camp_point() -> Vector3:
 
 ## Coroutine. `progress` is called with (0..1, text) so a loading screen can follow.
 func build(progress: Callable) -> void:
-	progress.call(0.05, "Shaping the land")
+	_show_world(false)
+	_apply_sun(GameSettings.preset())
+	var warmup := GraphicsWarmup.new()
+	add_child(warmup)
+	await warmup.run(func(done: float) -> void: progress.call(done * 0.4, "Preparing graphics"))
+
+	progress.call(0.40, "Shaping the land")
 	await get_tree().process_frame
 	terrain.setup(WORLD_SEED)
-	terrain.compute_heights()
+	await terrain.compute_heights()
 
 	var chunks := ForestTerrain.CELLS / ForestTerrain.CHUNK
 	for cz in chunks:
-		progress.call(lerpf(0.10, 0.45, float(cz) / chunks), "Raising the mountains")
+		progress.call(lerpf(0.45, 0.60, float(cz) / chunks), "Raising the mountains")
 		await get_tree().process_frame
 		for cx in chunks:
+			await Pace.breathe()
 			terrain.build_chunk(cx, cz, Materials.terrain())
 	terrain.build_walls()
 
-	progress.call(0.50, "Filling the river")
+	progress.call(0.60, "Filling the river")
 	await get_tree().process_frame
-	water.build(terrain)
+	await water.build(terrain)
 
-	progress.call(0.58, "Growing the forest")
+	progress.call(0.65, "Growing the forest")
 	await get_tree().process_frame
 	var spawn := spawn_point()
 	var camp_at := camp_point()
@@ -71,30 +78,45 @@ func build(progress: Callable) -> void:
 		var z := lerpf(SPAWN_Z, ForestTerrain.FALL_Z + 8.0, i / 5.0)
 		clearings.append(Vector3(terrain.river_x(z) + 6.0, z, 9.0))
 	vegetation.setup(terrain, WORLD_SEED)
-	vegetation.place_trees(clearings)
-	progress.call(0.70, "Scattering stones and ferns")
+	await vegetation.place_trees(clearings)
+	progress.call(0.73, "Scattering stones and ferns")
 	await get_tree().process_frame
-	vegetation.place_undergrowth(clearings)
-	vegetation.place_rocks(clearings)
-	vegetation.commit()
+	await vegetation.place_undergrowth(clearings)
+	await vegetation.place_rocks(clearings)
+	await vegetation.commit()
 	_build_camp(camp_at)
 
-	progress.call(0.82, "Planting grass")
+	progress.call(0.84, "Planting grass")
 	await get_tree().process_frame
 	grass.setup(terrain)
 	_apply_quality()
-	grass.fill(spawn)
+	await grass.fill(spawn)
 	GameSettings.changed.connect(_apply_quality)
 
 	progress.call(0.94, "Waking up")
 	ambience.setup(terrain)
+	await get_tree().process_frame
 	_spawn_player()
+	# uncover the world piece by piece, so textures and meshes upload over several frames
+	for part: Node3D in _world_parts():
+		part.show()
+		await get_tree().process_frame
+		await get_tree().process_frame
 	# let physics settle and shaders compile behind the loading screen
 	for i in 4:
 		await get_tree().physics_frame
 	await get_tree().process_frame
 	is_built = true
 	built.emit()
+
+
+func _world_parts() -> Array[Node3D]:
+	return [terrain, water, vegetation, grass, camp, players]
+
+
+func _show_world(on: bool) -> void:
+	for part in _world_parts():
+		part.visible = on
 
 
 func _spawn_player() -> void:
@@ -161,6 +183,13 @@ func _place_prop(kind: String, at: Vector3, turn: float, blocker: Array) -> void
 
 func _apply_quality() -> void:
 	var preset := GameSettings.preset()
+	_apply_sun(preset)
+	Materials.set_plant_fade(preset["grass_radius"], preset["plant_distance"])
+	vegetation.apply_quality(preset)
+	grass.apply_quality(preset)
+
+
+func _apply_sun(preset: Dictionary) -> void:
 	RenderingServer.directional_shadow_atlas_set_size(preset["shadow_size"], true)
 	sun.directional_shadow_max_distance = preset["shadow_distance"]
 	match int(preset["shadow_splits"]):
@@ -171,6 +200,3 @@ func _apply_quality() -> void:
 		_:
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	environment.environment.glow_enabled = preset["glow"]
-	Materials.set_plant_fade(preset["grass_radius"], preset["plant_distance"])
-	vegetation.apply_quality(preset)
-	grass.apply_quality(preset)

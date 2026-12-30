@@ -30,6 +30,19 @@ static func for_surface(surface_name: String, far := false) -> Material:
 	return null
 
 
+## Skin, clothes and gear of survivor.glb.
+static func survivor(surface_name: String) -> Material:
+	var look := {"roughness": 0.9, "brightness": 1.9}
+	match surface_name:
+		"Skin":
+			look = {"roughness": 0.62, "brightness": 1.0}
+		"Eye":
+			look = {"roughness": 0.12, "brightness": 1.0}
+		"Leather":
+			look["roughness"] = 0.6
+	return _shader("survivor_" + surface_name, "survivor", {}, look)
+
+
 static func terrain() -> Material:
 	return _shader("terrain", "terrain", {
 		"tex_floor": "ground_forest", "tex_floor_n": "ground_forest_n", "tex_grass": "ground_grass",

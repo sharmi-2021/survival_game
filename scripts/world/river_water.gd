@@ -6,7 +6,7 @@ const MARGIN := 3.0   ## The surface reaches this far under the banks.
 
 
 func build(terrain: ForestTerrain) -> void:
-	_build_surface(terrain)
+	await _build_surface(terrain)
 	_build_waterfall(terrain)
 
 
@@ -19,6 +19,7 @@ func _build_surface(terrain: ForestTerrain) -> void:
 		var z := iz * cell - half
 		if z > ForestTerrain.FALL_Z - 3.0 and z < ForestTerrain.FALL_Z + 1.0:
 			continue   # the waterfall covers this gap
+		await Pace.breathe()
 		for ix in ForestTerrain.CELLS:
 			var x := ix * cell - half
 			if terrain.shore_distance(x + cell * 0.5, z + cell * 0.5) > MARGIN:

@@ -49,16 +49,9 @@ func _ready() -> void:
 func _style_materials(model: Node) -> void:
 	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		for i in mesh.mesh.get_surface_count():
-			var material := mesh.mesh.surface_get_material(i) as StandardMaterial3D
-			if material == null:
-				continue
-			material.vertex_color_use_as_albedo = true
-			if material.resource_name != "Skin" and material.resource_name != "Eye":
-				material.albedo_color = Color(1.9, 1.9, 1.9)   # lifts the dark clothing
-			if material.resource_name in ["Cloth", "Canvas"]:
-				material.normal_enabled = true
-				material.normal_texture = load("res://assets/textures/cloth_n.png")
-				material.normal_scale = 0.3
+			var original := mesh.mesh.surface_get_material(i)
+			if original is BaseMaterial3D:
+				mesh.mesh.surface_set_material(i, Materials.survivor(original.resource_name))
 
 
 func _clip(clip: StringName) -> AnimationNodeAnimation:

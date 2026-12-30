@@ -49,7 +49,7 @@ func _ready() -> void:
 		rig.zoom = s[3]
 		rig._zoom_now = s[3]
 		stage.grass.clear()
-		stage.grass.fill(at)
+		await stage.grass.fill(at)
 		stage.player.visual.visible = shot != "menu"
 		if s[4] in ["run", "walk"]:
 			var forward := -s[1] as float
