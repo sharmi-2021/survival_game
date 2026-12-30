@@ -28,6 +28,10 @@ Command line: `godot --headless --path . --export-release "Web" build/web/index.
 
 To put it online, upload the contents of `build/web` to any static host with HTTPS. No special headers are needed.
 
+## Public page
+
+The game is on GitHub Pages: https://sharmi-2021.github.io/survival_game/. After a new browser build, run `tools/deploy_pages.sh`. It replaces the `gh-pages` branch, and GitHub updates the page about a minute later.
+
 ## Android build
 
 1. Install JDK 17 and Android Studio. In Android Studio's SDK Manager install platform 36, build-tools 36.1.0 and platform-tools.

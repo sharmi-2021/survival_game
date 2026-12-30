@@ -2,6 +2,8 @@
 
 An online 3D survival adventure for Android and desktop browsers, built with Godot 4 and GDScript.
 
+**Play in the browser:** https://sharmi-2021.github.io/survival_game/
+
 **Current state: Milestones 1 and 3 of 7.** You can explore the first forest alone, gather, hunt, cook, craft, build a camp and fight with a spear, axe, bow or rifle. Milestone 3 was built before multiplayer (Milestone 2) at the owner's choice. Multiplayer, missions, saved progress and payments are not built yet; the main menu shows those entries disabled, with the milestone that brings them.
 
 ## Run it
