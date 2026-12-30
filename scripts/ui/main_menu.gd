@@ -48,6 +48,7 @@ func _notification(what: int) -> void:
 			if panel is SettingsPanel:
 				panel.close()                 # also saves
 			elif panel is RoomPanel:
+				Net.stop()                    # a room may still be opening
 				panel.closed.emit()
 
 
