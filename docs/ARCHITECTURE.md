@@ -93,7 +93,7 @@ scripts/
   survival/
     vitals.gd                 health, hunger, thirst, warmth, lives
     survival_world.gd         things to gather, chests, everything placed
-    interactable.gd, campfire.gd, supply_chest.gd, built_shelter.gd
+    interactable.gd, campfire.gd, supply_chest.gd, supply_drop.gd, built_shelter.gd
     goals.gd                  guided first day
   animals/
     animal.gd                 one animal: senses, fleeing, attacking
@@ -110,7 +110,7 @@ scripts/
   ui/
     main_menu.gd, game_hud.gd, settings_panel.gd,
     touch_controls.gd, compass.gd, ui_kit.gd,
-    survival_hud.gd, minimap.gd, pickup_row.gd, bag_panel.gd, item_button.gd
+    survival_hud.gd, minimap.gd, map_panel.gd, waypoint.gd, pickup_row.gd, bag_panel.gd, item_button.gd
 tests/                      automated play test
 tools/                      scripts that generate the assets
 docs/                       this folder

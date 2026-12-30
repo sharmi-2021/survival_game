@@ -14,6 +14,7 @@ var heading := 0.0:
 
 ## Heading of the current goal, or INF for none.
 var goal := INF
+var goal_color := UiKit.EMBER
 
 
 func _init() -> void:
@@ -46,5 +47,5 @@ func _draw() -> void:
 		var offset := clampf(wrapf(goal - heading, -PI, PI), -SPAN * 0.38, SPAN * 0.38)
 		var at := Vector2(middle + offset / SPAN * size.x, 14)
 		draw_colored_polygon(PackedVector2Array([at + Vector2(0, -9), at + Vector2(9, 0), at + Vector2(0, 9), at + Vector2(-9, 0)]), Color(0, 0, 0, 0.7))
-		draw_colored_polygon(PackedVector2Array([at + Vector2(0, -6), at + Vector2(6, 0), at + Vector2(0, 6), at + Vector2(-6, 0)]), UiKit.EMBER)
+		draw_colored_polygon(PackedVector2Array([at + Vector2(0, -6), at + Vector2(6, 0), at + Vector2(0, 6), at + Vector2(-6, 0)]), goal_color)
 	draw_colored_polygon(PackedVector2Array([Vector2(middle - 6, 38), Vector2(middle + 6, 38), Vector2(middle, 30)]), UiKit.BONE)

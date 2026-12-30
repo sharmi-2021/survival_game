@@ -12,10 +12,12 @@ const LOOT_MARKER_RANGE := 40.0
 const ANIMAL_LABEL_RANGE := 70.0
 const PICKUP_RANGE := 2.6
 const PICKUP_ROWS := 4
+const WAY := Color("4fd0ff")           ## Colour of the chosen destination.
 const QUICK: Array[Array] = [["hunger", "G", "canned_food", "Eat"], ["thirst", "H", "flask_clean", "Drink"], ["health", "X", "medkit", "Heal"], ["cook", "C", "campfire", "Cook"]]
 
 var stage: ForestStage
 var goals := Goals.new()
+var waypoint: Waypoint               ## Chosen on the big map, or null.
 
 var _survivor: Survivor
 var _belt := HBoxContainer.new()
@@ -204,6 +206,30 @@ func _take(index: int) -> void:
 		_near_wait = 0.0
 
 
+func set_waypoint(way: Waypoint) -> void:
+	waypoint = way
+
+
+func map_picture() -> Texture2D:
+	return _map.picture
+
+
+func map_rect() -> Rect2:
+	return _map.get_global_rect()
+
+
+func _update_waypoint() -> void:
+	if waypoint == null:
+		_map.way = Vector3.INF
+		return
+	if waypoint.is_gone():
+		waypoint = null
+	elif waypoint.is_reached(_survivor.body.global_position):
+		message("You are there: " + waypoint.title, waypoint.icon)
+		waypoint = null
+	_map.way = waypoint.position() if waypoint else Vector3.INF
+
+
 func message(text: String, item: String) -> void:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -254,6 +280,7 @@ func _process(delta: float) -> void:
 	_center.queue_redraw()
 	var place := goals.place()
 	_map.goal = place
+	_update_waypoint()
 	_prompt.visible = not (GameSettings.use_touch_controls() and interactor.target and interactor.target.item != "")
 
 
@@ -357,6 +384,7 @@ func _draw_markers() -> void:
 		return
 	var to_ui := _center.get_global_transform().affine_inverse()
 	_draw_animals(camera, to_ui)
+	_draw_waypoint(camera, to_ui)
 	if _survivor.combat.aim > 0.5:
 		return
 	var target := _survivor.body.interactor.target
@@ -399,6 +427,42 @@ func _draw_animals(camera: Camera3D, to_ui: Transform2D) -> void:
 		var left := at + Vector2(-font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x * 0.5, -13)
 		_center.draw_string_outline(font, left, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color(0, 0, 0, alpha * 0.8))
 		_center.draw_string(font, left, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, color)
+
+
+## The destination in the forest, or an arrow at the edge of the screen.
+func _draw_waypoint(camera: Camera3D, to_ui: Transform2D) -> void:
+	if waypoint == null:
+		return
+	var there := waypoint.position() + Vector3.UP * 1.9
+	var at := to_ui * camera.unproject_position(there)
+	var room := Rect2(Vector2(230, 120), size - Vector2(500, 330))
+	var middle := size * 0.5
+	if camera.is_position_behind(there) or not Rect2(Vector2(60, 90), size - Vector2(120, 260)).has_point(at):
+		var local := camera.global_transform.affine_inverse() * there
+		var way := Vector2(local.x, -local.y * 0.4)
+		if local.z > 0.0:                       # behind: always point left or right
+			way = Vector2(signf(local.x) if local.x != 0.0 else 1.0, 0.25)
+		way = way.normalized()
+		var reach := minf(room.size.x * 0.5 / maxf(absf(way.x), 0.01), room.size.y * 0.5 / maxf(absf(way.y), 0.01))
+		at = middle + way * reach
+		var tip := at + way * 30.0
+		var wing := way.orthogonal() * 9.0
+		_center.draw_colored_polygon(PackedVector2Array([tip, at + way * 16.0 + wing, at + way * 16.0 - wing]), WAY)
+	draw_pin(_center, at, 1.0)
+	var font := UiKit.body_font()
+	var text := "%s  %d m" % [waypoint.title, roundi(waypoint.distance_from(_survivor.body.global_position))]
+	var left := at + Vector2(-font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x * 0.5, 20)
+	_center.draw_string_outline(font, left, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 5, Color(0, 0, 0, 0.85))
+	_center.draw_string(font, left, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color.WHITE)
+
+
+## A map pin with its point at `at`.
+static func draw_pin(on: CanvasItem, at: Vector2, scale_: float) -> void:
+	for grow: float in [2.0, 0.0]:
+		var color := Color(0, 0, 0, 0.8) if grow > 0.0 else WAY
+		on.draw_circle(at + Vector2(0, -19) * scale_, 9.0 * scale_ + grow, color)
+		on.draw_colored_polygon(PackedVector2Array([at + Vector2(0, grow * 1.6), at + Vector2(-7.5 * scale_ - grow, -14 * scale_), at + Vector2(7.5 * scale_ + grow, -14 * scale_)]), color)
+	on.draw_circle(at + Vector2(0, -19) * scale_, 3.6 * scale_, Color(0, 0, 0, 0.8))
 
 
 func _draw_scope(middle: Vector2) -> void:

@@ -25,11 +25,11 @@ func _ready() -> void:
 	await stage.build(func(_v: float, _t: String) -> void: pass)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	s = stage.player.survivor
-	s.inventory.max_weight = 90.0
-	for id: String in ["spear", "stone_axe", "bow", "rifle", "assault_rifle", "shotgun", "smg", "revolver", "machine_gun", "sniper", "big_pack", "torch", "helmet", "vest"]:
+	s.inventory.max_weight = 190.0
+	for id: String in ["spear", "stone_axe", "bow", "rifle", "ak47", "m4", "mp40", "svd", "double_barrel", "assault_rifle", "shotgun", "smg", "revolver", "machine_gun", "sniper", "big_pack", "torch", "helmet", "vest"]:
 		s.collect(id, 1)
-	s.inventory.max_weight = 90.0
-	s.inventory.max_slots = 40
+	s.inventory.max_weight = 190.0
+	s.inventory.max_slots = 60
 	for entry: Array in [["arrow", 12], ["cartridge", 9], ["medium_ammo", 90], ["shell", 20], ["medkit", 1], ["wood", 8], ["stone", 5], ["leaves", 14], ["berries", 6], ["apple", 3], ["raw_meat", 2], ["cooked_meat", 1], ["flask_river", 1], ["herb", 3]]:
 		s.inventory.add(entry[0], entry[1])
 	await _wait(400)
@@ -96,7 +96,7 @@ func _shoot(folder: String, shot: String) -> void:
 			player.camera_rig.yaw = atan2(-to.x, -to.z)
 			player.camera_rig.pitch = asin(to.y)
 			await _wait(20)
-		"rifle", "bow", "rifle_side", "bow_side", "pistol", "pistol_side", "smg_side", "shotgun_side", "assault_rifle", "assault_rifle_side", "machine_gun_side", "sniper_side":
+		"rifle", "bow", "rifle_side", "bow_side", "pistol", "pistol_side", "smg_side", "shotgun_side", "assault_rifle", "assault_rifle_side", "machine_gun_side", "sniper_side", "ak47_side", "m4_side", "mp40_side", "svd_side", "double_barrel_side":
 			s.hold(shot.trim_suffix("_side"))
 			player.input.aim_held = true
 			if shot.begins_with("bow"):
@@ -149,6 +149,26 @@ func _shoot(folder: String, shot: String) -> void:
 			player.teleport(stage.world.ground(bush.position + Vector3(0, 0, 1.7)) + Vector3.UP * 0.1, bush.position)
 			_view(0.0, -0.3, 2.2)
 			await _wait(20)
+		"bigmap":
+			hud.open_map()
+			await _wait(4)
+			hud._big_map.go_to_nearest("ak47")
+			hud._big_map.zoom_by(0.1, Vector2.ZERO)
+			await _wait(4)
+		"map", "way":
+			hud.open_map()
+			await _wait(4)
+			hud._big_map.go_to_nearest("helmet")
+			await _wait(4)
+			if shot == "way":
+				hud.close_map()
+				await _wait(10)
+		"drop":
+			var falling := stage.world.start_drop()
+			falling.position = at + Vector3(3, 9, -20)
+			falling.set_physics_process(false)
+			_view(0.0, 0.1, 3.0)
+			await _wait(10)
 		"bag", "craft":
 			hud.open_bag()
 			hud._bag._selected = "rifle"
@@ -171,6 +191,7 @@ func _shoot(folder: String, shot: String) -> void:
 	get_viewport().get_texture().get_image().save_png(folder.path_join(shot + ".png"))
 	RenderingServer.render_loop_enabled = false
 	hud.close_bag()
+	hud.close_map()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	for node: Node in [s, s.combat, player]:
 		node.set_physics_process(true)

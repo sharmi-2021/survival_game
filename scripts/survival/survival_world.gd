@@ -21,7 +21,13 @@ const SPAWNS := {
 const LOOT: Array[Array] = [
 	[3, {"smg": 1, "light_ammo": 60}],
 	[3, {"shotgun": 1, "shell": 12}],
-	[3, {"assault_rifle": 1, "medium_ammo": 60}],
+	[2, {"assault_rifle": 1, "medium_ammo": 60}],
+	[3, {"ak47": 1, "medium_ammo": 60}],
+	[2, {"m4": 1, "medium_ammo": 60}],
+	[2, {"mp40": 1, "light_ammo": 64}],
+	[1, {"svd": 1, "cartridge": 20}],
+	[2, {"double_barrel": 1, "shell": 12}],
+	[2, {"matches": 8, "canned_food": 1}],
 	[2, {"revolver": 1, "light_ammo": 24}],
 	[2, {"rifle": 1, "cartridge": 15}],
 	[1, {"sniper": 1, "cartridge": 10}],
@@ -34,14 +40,18 @@ const LOOT: Array[Array] = [
 	[3, {"medium_ammo": 60, "shell": 10}],
 	[2, {"light_ammo": 60, "cartridge": 10}],
 ]
-const LOOT_SPOTS := 40
+const LOOT_SPOTS := 46
 ## Always close to the start: [items, distance]
 const FIRST_LOOT: Array[Array] = [
-	[{"smg": 1, "light_ammo": 60}, 11.0],
-	[{"canned_food": 1, "bandage": 1}, 17.0],
+	[{"ak47": 1, "medium_ammo": 90}, 11.0],
+	[{"helmet": 1, "bandage": 1}, 17.0],
 	[{"vest": 1, "medkit": 1}, 24.0],
-	[{"assault_rifle": 1, "medium_ammo": 60}, 32.0],
+	[{"svd": 1, "cartridge": 20}, 32.0],
+	[{"mp40": 1, "light_ammo": 64}, 38.0],
 ]
+const FIRST_DROP := 75.0              ## Seconds until the first supply drop.
+const DROP_EVERY := 210.0
+const MAX_DROPS := 12
 const TREE_WOOD := 8                  ## Wood in one tree before it is stripped.
 const HITS_PER_YIELD := 2
 
@@ -56,6 +66,9 @@ var _loot: Array[Interactable] = []
 var _rng := RandomNumberGenerator.new()
 var _regrow: Array[Dictionary] = []      ## {"at": seconds, "do": Callable}
 var _clock := 0.0
+var _drop_wait := FIRST_DROP
+var _drops := 0
+var _falling: Array[SupplyDrop] = []
 var _harvest: Dictionary[String, int] = {}  ## Hits per tree or rock.
 
 
@@ -271,11 +284,56 @@ func later(seconds: float, action: Callable) -> void:
 
 func _physics_process(delta: float) -> void:
 	_clock += delta
+	_drop_wait -= delta
+	if _drop_wait <= 0.0 and _drops + _falling.size() < MAX_DROPS:
+		_drop_wait = DROP_EVERY
+		start_drop()
 	for i in range(_regrow.size() - 1, -1, -1):
 		if _clock >= _regrow[i]["at"]:
 			var action: Callable = _regrow[i]["do"]
 			_regrow.remove_at(i)
 			action.call()
+
+
+# --- Supply drops -------------------------------------------------------------------
+
+## A place on dry, open ground, not too close and not too far from the players.
+func start_drop() -> SupplyDrop:
+	var around := Vector3.ZERO
+	for survivor: Survivor in wildlife.survivors():
+		if survivor.world == self:
+			around = survivor.body.global_position
+	var at := around
+	for attempt in 40:
+		var angle := randf() * TAU
+		at = around + Vector3(cos(angle), 0.0, sin(angle)) * randf_range(35.0, 80.0)
+		if maxf(absf(at.x), absf(at.z)) < 112.0 and why_not_here(at) == "" and vegetation.nearest_tree(at, 2.6) < 0:
+			break
+	var drop := SupplyDrop.new()
+	drop.world = self
+	drop.landing = ground(at)
+	add_child(drop)
+	_falling.append(drop)
+	for survivor: Survivor in wildlife.survivors():
+		survivor.notice.emit("A supply drop is coming down. Look at the map", "storage_box")
+	return drop
+
+
+func land_drop(drop: SupplyDrop) -> void:
+	_falling.erase(drop)
+	drop.queue_free()
+	_chest(drop.landing, "Supply drop", "storage_box", SupplyDrop.CONTENTS[_drops % SupplyDrop.CONTENTS.size()])
+	chests.back().is_drop = true
+	_drops += 1
+	play("place", drop.landing, 4.0, 14.0, 0.7)
+	puff(drop.landing + Vector3.UP * 0.3, Color(0.85, 0.42, 0.12, 0.7), 22, 3.4, 0.6)
+
+
+func falling_drops() -> Array[Vector3]:
+	var places: Array[Vector3] = []
+	for drop in _falling:
+		places.append(drop.landing)
+	return places
 
 
 func _align(normal: Vector3, turn: float) -> Basis:

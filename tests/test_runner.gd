@@ -18,7 +18,7 @@ func _ready() -> void:
 	_test_world()
 	var only := OS.get_cmdline_user_args()
 	for test: String in ["walk_and_run", "jump", "tree_blocks", "steep_rock", "wading", "camera", "touch", "pause", "fall_recovery",
-			"inventory", "vitals", "gathering", "chest", "crafting", "placing", "water", "melee", "chopping", "bow", "rifle", "auto_gun", "scope", "equipment", "loot", "quick_buttons", "touch_shooter", "carcass", "fishing", "herd", "wolf", "bag_screen", "collapse"]:
+			"inventory", "vitals", "gathering", "chest", "crafting", "placing", "water", "melee", "chopping", "bow", "rifle", "auto_gun", "scope", "equipment", "loot", "quick_buttons", "map", "supply_drop", "touch_shooter", "carcass", "fishing", "herd", "wolf", "bag_screen", "collapse"]:
 		if only.is_empty() or test in only:
 			await call("_test_" + test)
 	print("\n%d passed, %d failed" % [_passed, _failed])
@@ -719,7 +719,7 @@ func _test_auto_gun() -> void:
 	check(s.done_events.get("shot", 0) >= 30 and s.combat.reload_left > 0.0, "an empty magazine starts a reload")
 	await ticks(130)
 	check(s.combat.loaded() + s.inventory.count("medium_ammo") <= 40 and s.combat.loaded() >= 25, "reloading takes the ammo from the bag (%d loaded, %d left)" % [s.combat.loaded(), s.inventory.count("medium_ammo")])
-	for id: String in ["pistol", "revolver", "smg", "shotgun", "machine_gun"]:
+	for id: String in ["pistol", "revolver", "smg", "shotgun", "machine_gun", "ak47", "m4", "mp40", "svd", "double_barrel"]:
 		_reset_survivor()
 		s.collect(id, 1)
 		var before := s.combat.loaded()
@@ -812,14 +812,68 @@ func _test_quick_buttons() -> void:
 	check(s.inventory.count("energy_drink") == 0 and s.inventory.count("flask_river") == 1, "drink never takes dirty water")
 	s.quick("cook")
 	check(s.crafting.is_empty(), "no fire without wood and stones")
-	s.inventory.add("wood", 4)
-	s.inventory.add("stone", 4)
+	s.inventory.add("wood", 2)
+	s.inventory.add("matches", 1)
 	s.inventory.add("raw_meat", 1)
 	s.quick("cook")
 	await ticks(130)
-	check(_stage.world.fire_distance(s.body.global_position) < 3.0, "one tap makes and places a campfire")
+	check(_stage.world.fire_distance(s.body.global_position) < 3.0, "one tap, a match and 2 wood make a campfire")
 	await ticks(60 * 10)
 	check(s.inventory.count("cooked_meat") == 2 and s.inventory.count("flask_clean") == 1, "and cooks everything that is raw")
+
+
+func _test_map() -> void:
+	print("Map and destinations")
+	var s := _reset_survivor()
+	await settle(_stage.spawn_point(), _stage.spawn_point() + Vector3(0, 0, -20))
+	var hud: GameHud = _stage.get_node("Hud")
+	_action("map", true)
+	_action("map", false)
+	await ticks(4)
+	var map := hud._big_map
+	check(map != null and not s.body.input.enabled, "M opens the big map")
+	var spot := Vector3(40, 0, -20)
+	var back := map.to_world(map.to_screen(spot))
+	check(Vector2(back.x - 40, back.z + 20).length() < 0.1, "a point on the map is the same point in the forest")
+	map.zoom_by(1.5, Vector2(100, 100))
+	check(map.to_world(map.to_screen(spot)).distance_to(back) < 0.1, "also after zooming")
+	map.choose(map.to_screen(Vector3(2, 0, 118)))
+	check(hud._survival.waypoint != null, "a tap sets a destination")
+	var missing: Array[String] = []
+	for what: String in ["deer", "boar", "rabbit", "wolf", "helmet", "vest", "ak47", "sniper", "svd", "matches", "water", "camp", "chest"]:
+		map.go_to_nearest(what)
+		var way := hud._survival.waypoint
+		if way == null or map._wanted != what or way.distance_from(s.body.global_position) > 260.0:
+			missing.append(what)
+	check(missing.is_empty(), "the list finds the way to everything %s" % [missing])
+	map.go_to_nearest("helmet")
+	hud.close_map()
+	check(hud._big_map == null and s.body.input.enabled, "closing the map goes on with the game")
+	var goal := hud._survival.waypoint.position()
+	await settle(goal + Vector3(1.0, 0.3, 0), goal)
+	check(hud._survival.waypoint == null, "the destination ends when you are there")
+	var deer := _stage.world.wildlife.spawn("deer", _stage.spawn_point() + Vector3(12, 0, 0), 903)
+	hud._survival.set_waypoint(Waypoint.to_animal(deer))
+	deer.global_position += Vector3(5, 0, 0)
+	check(hud._survival.waypoint.position().distance_to(deer.global_position) < 0.1, "a chosen animal is followed")
+	deer.take_damage(999.0, Vector3.ZERO)
+	await ticks(3)
+	check(hud._survival.waypoint == null, "until it is hunted")
+
+
+func _test_supply_drop() -> void:
+	print("Supply drop")
+	var s := _reset_survivor()
+	await settle(_stage.spawn_point(), _stage.spawn_point() + Vector3(0, 0, -20))
+	var world := _stage.world
+	var before := world.chests.size()
+	var drop := world.start_drop()
+	check(world.falling_drops().size() >= 1 and drop.position.y > drop.landing.y + 60.0, "a crate comes down on a parachute")
+	drop.position.y = drop.landing.y + 1.0
+	await ticks(40)
+	var chest: SupplyChest = world.chests.back()
+	check(world.chests.size() == before + 1 and chest.is_drop and not chest.content.is_empty(), "it lands as a crate with guns")
+	check(Waypoint.nearest("drop", s, Vector3.ZERO) != null, "and the map leads to it")
 
 
 func _test_touch_shooter() -> void:

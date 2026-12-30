@@ -9,8 +9,8 @@ signal finished(text: String)
 const LIST: Array[Array] = [
 	["Hunt an animal. The small map shows where they are", ["hunted"]],
 	["Cut the meat", ["got_raw_meat"]],
-	["Open the crates at the camp for a shotgun, wood and stones", ["opened"]],
-	["Make a fire and cook the meat with the fire button", ["cooked"]],
+	["Open the crates at the camp for a shotgun and wood", ["opened"]],
+	["Tap Cook: a match and 2 wood light a fire for the meat", ["cooked"]],
 	["Eat the cooked meat", ["ate_cooked"]],
 	["Drink at the river", ["drank"]],
 	["Find a helmet or an armour vest", ["got_helmet|got_vest"]],

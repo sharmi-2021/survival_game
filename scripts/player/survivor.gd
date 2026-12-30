@@ -101,7 +101,7 @@ func _load_new_gun(id: String) -> void:
 
 ## What everyone starts with.
 func take_start_kit() -> void:
-	for entry: Array in [["pistol", 1], ["light_ammo", 24], ["stone_knife", 1], ["canned_food", 1], ["energy_drink", 1]]:
+	for entry: Array in [["pistol", 1], ["light_ammo", 24], ["stone_knife", 1], ["matches", 10], ["wood", 2], ["canned_food", 1], ["energy_drink", 1]]:
 		inventory.add(entry[0], entry[1])
 		_load_new_gun(entry[0])
 		_offer_to_belt(entry[0])
@@ -344,10 +344,15 @@ func quick_cook() -> void:
 			notice.emit("Nothing to cook. Hunt an animal first", "raw_meat")
 	elif inventory.count("campfire") > 0:
 		_cook_all = place("campfire") and _cook_next()
-	elif start_craft(Recipes.for_item("campfire")):
-		_place_next = true
 	else:
-		notice.emit("A fire needs 4 wood and 4 stones. You have %d and %d" % [inventory.count("wood"), inventory.count("stone")], "campfire")
+		for recipe in Recipes.all_for("campfire"):       # with matches first
+			if start_craft(recipe):
+				_place_next = true
+				return
+		if inventory.count("matches") > 0:
+			notice.emit("A fire needs 2 wood and a match. You have %d wood" % inventory.count("wood"), "wood")
+		else:
+			notice.emit("Find matches, or bring 4 wood and 4 stones. You have %d and %d" % [inventory.count("wood"), inventory.count("stone")], "campfire")
 
 
 func _cook_next() -> bool:

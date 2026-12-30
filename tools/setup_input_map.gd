@@ -20,6 +20,7 @@ const BINDINGS := {
 	"interact": [KEY_E, "joy:%d" % JOY_BUTTON_X],
 	"bag": [KEY_TAB, KEY_I, KEY_B, "joy:%d" % JOY_BUTTON_Y],
 	"belt_next": [KEY_Q, "joy:%d" % JOY_BUTTON_RIGHT_SHOULDER],
+	"map": [KEY_M],
 	"reload": [KEY_R],
 	"quick_eat": [KEY_G],
 	"quick_drink": [KEY_H],

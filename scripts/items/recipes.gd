@@ -11,6 +11,7 @@ const ALL: Array[Dictionary] = [
 	{"makes": "arrow", "count": 4, "needs": {"wood": 1, "stone": 1, "leaves": 1}, "seconds": 1.5},
 	{"makes": "torch", "count": 1, "needs": {"wood": 1, "leaves": 3}, "seconds": 1.0},
 	{"makes": "fishing_rod", "count": 1, "needs": {"wood": 2, "rope": 2}, "seconds": 2.0},
+	{"makes": "campfire", "count": 1, "needs": {"matches": 1, "wood": 2}, "seconds": 1.0},
 	{"makes": "campfire", "count": 1, "needs": {"wood": 4, "stone": 4}, "seconds": 2.0},
 	{"makes": "shelter", "count": 1, "needs": {"wood": 10, "leaves": 12, "rope": 2}, "seconds": 4.0},
 	{"makes": "storage_box", "count": 1, "needs": {"wood": 8, "rope": 1}, "seconds": 3.0},
@@ -24,6 +25,10 @@ const ALL: Array[Dictionary] = [
 
 static func needs_fire(recipe: Dictionary) -> bool:
 	return recipe.get("fire", false)
+
+
+static func all_for(id: String) -> Array[Dictionary]:
+	return ALL.filter(func(recipe: Dictionary) -> bool: return recipe["makes"] == id)
 
 
 static func for_item(id: String) -> Dictionary:

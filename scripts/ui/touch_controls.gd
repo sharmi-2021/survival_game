@@ -7,6 +7,7 @@ extends Control
 
 signal pause_requested
 signal bag_requested
+signal map_requested
 
 const STICK_RADIUS := 82.0
 const DEAD_ZONE := 0.14
@@ -104,6 +105,10 @@ func _press(finger: int, at: Vector2) -> void:
 				button.pressed.emit()
 				_button_fingers[finger] = "hud"
 				return
+		if hud.map_rect().has_point(on_screen):
+			map_requested.emit()
+			_button_fingers[finger] = "hud"
+			return
 	var rects := button_rects()
 	for button: String in rects:
 		if not _is_shown(button):

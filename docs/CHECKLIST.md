@@ -36,6 +36,10 @@ A milestone is finished when its tests pass and Jeeva has played it and agreed.
 - [x] Helmet, armour vest, large backpack, medical kit
 - [x] Shooter layout for phones: two fire buttons, aim, reload, quick eat, drink, heal and cook, pick-up list
 - [x] Small map with animals, supplies and chests
+- [x] AK-47, M4, MP40, SVD sniper rifle and double-barrel shotgun
+- [x] Big map: a destination anywhere, a list that finds the nearest animal, gun, gear, water or camp, and a pin that leads there
+- [x] Matches: one match and 2 wood light a fire
+- [x] Supply drops on a parachute
 - [x] Guided first goals with a compass mark
 - [x] Automated tests, browser build checked at desktop and phone size
 - [ ] Save progress (comes with accounts in Milestone 5)

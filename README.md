@@ -25,6 +25,7 @@ No plugins, add-ons or accounts are needed. [docs/SETUP.md](docs/SETUP.md) cover
 | Shoot, or use the item in hand | Left mouse button or F | | Fire button (right or left thumb); drag it to turn |
 | Aim, scope | Hold right mouse button | | Tap the aim button on and off |
 | Reload | R | | Reload button |
+| Big map | M | | Tap the small map |
 | Eat, drink, heal | G, H, X | | Eat, Drink and Heal buttons |
 | Make a fire and cook | C | | Cook button |
 | Pick up things nearby | E | | Tap them in the list on the right |
@@ -42,8 +43,11 @@ Round pictures mark guns and supplies, white dots mark plants, wood and stones. 
 - **Food:** pick berries and apples, catch fish at the water with a fishing rod, or hunt. Cook meat and fish at a campfire, because raw meat can make you ill.
 - **Water:** drink at the river, or fill a flask. River water is only safe after boiling it at a campfire.
 - **First tools:** open the two crates at the camp. Stone, wood and leaves from the ground make rope, an axe, a spear, a bow and arrows.
-- **Guns:** you start with a pistol. A shotgun is in a crate at the camp, and submachine guns, assault rifles, revolvers, hunting rifles, machine guns and sniper rifles lie in the forest. Ammo is picked up by walking over it.
+- **Guns:** you start with a pistol. An AK-47 lies about 11 m from the start and an SVD sniper about 32 m away. There are thirteen guns: pistol, revolver, submachine gun, MP40, AK-47, M4, assault rifle, machine gun, hunting rifle, SVD, sniper rifle, pump shotgun and double-barrel shotgun. Ammo is picked up by walking over it.
 - **Equipment:** a helmet and an armour vest soften bites, a large backpack carries more, and a medical kit heals you completely.
+- **Big map:** open it with M or by tapping the small map. Tap anywhere to set a destination, or choose an animal, gun, helmet, matches, water or camp in the list to go to the nearest one. A blue pin and the distance lead you there. Drag to move the map, and zoom with the wheel, two fingers or the buttons. The game goes on while the map is open.
+- **Fire:** one match and 2 wood make a campfire. Without matches you need 4 wood and 4 stones. The Cook button does it all.
+- **Supply drops:** crates with strong guns come down on a parachute, the first one after about a minute. The map shows where they land.
 - **Small map:** round dots are animals, yellow squares are guns and supplies, brown squares are chests.
 - **Lives:** you have three hearts. You lose one when your health reaches zero.
 

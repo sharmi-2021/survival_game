@@ -14,6 +14,7 @@ var _hint: Label
 var _pause: Control
 var _survival: SurvivalHud
 var _bag: BagPanel
+var _big_map: MapPanel
 var _down: Control
 var _was_captured := false
 
@@ -33,6 +34,7 @@ func _ready() -> void:
 	_touch = TouchControls.new()
 	_touch.pause_requested.connect(pause)
 	_touch.bag_requested.connect(func() -> void: open_bag())
+	_touch.map_requested.connect(open_map)
 	_overlay.add_child(_touch)
 
 	_survival = SurvivalHud.new()
@@ -84,7 +86,7 @@ func _on_stage_built() -> void:
 	if not GameSettings.use_touch_controls():
 		if not OS.has_feature("web"):
 			_capture_mouse()
-		_hint.text = "Click to look   ·   WASD move   ·   Shift run   ·   Left mouse shoot   ·   Right mouse aim   ·   R reload   ·   E take   ·   Tab bag"
+		_hint.text = "Click to look   ·   WASD move   ·   Shift run   ·   Left mouse shoot   ·   Right mouse aim   ·   R reload   ·   E take   ·   Tab bag   ·   M map"
 	else:
 		_hint.text = ""
 	_show_title()
@@ -120,12 +122,16 @@ func _process(_delta: float) -> void:
 	_compass.heading = -stage.player.camera_rig.yaw
 	var goal := _survival.goals.place()
 	var to := goal - stage.player.global_position
+	if _survival.waypoint:
+		goal = _survival.waypoint.position()
+		to = goal - stage.player.global_position
+	_compass.goal_color = SurvivalHud.WAY if _survival.waypoint else UiKit.EMBER
 	_compass.goal = INF if goal == Vector3.INF else -atan2(-to.x, -to.z)
 	if _fps.visible:
 		_fps.text = "%d fps" % Engine.get_frames_per_second()
 	# A browser releases the mouse on Esc by itself, without a key event.
 	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
-	if _was_captured and not captured and _pause == null and _bag == null and _down == null and OS.has_feature("web"):
+	if _was_captured and not captured and _pause == null and _bag == null and _big_map == null and _down == null and OS.has_feature("web"):
 		pause()
 	_was_captured = captured
 
@@ -137,8 +143,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.is_action_pressed(&"pause") or event.is_action_pressed(&"bag"):
 			close_bag()
 			get_viewport().set_input_as_handled()
+	elif _big_map:
+		if event.is_action_pressed(&"pause") or event.is_action_pressed(&"map"):
+			close_map()
+			get_viewport().set_input_as_handled()
 	elif _down:
 		pass
+	elif event.is_action_pressed(&"map") and _pause == null:
+		open_map()
+		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed(&"bag") and _pause == null:
 		open_bag()
 		get_viewport().set_input_as_handled()
@@ -163,7 +176,7 @@ func _notification(what: int) -> void:
 
 ## The world keeps running while the bag is open, as it will in multiplayer.
 func open_bag(chest: SupplyChest = null, cooking := false) -> void:
-	if _bag or _pause or _down or stage.player.vitals.is_down:
+	if _bag or _big_map or _pause or _down or stage.player.vitals.is_down:
 		return
 	stage.player.input.enabled = false
 	_touch.release_all()
@@ -192,6 +205,34 @@ func close_bag() -> void:
 			_capture_mouse()
 
 
+func open_map() -> void:
+	if _bag or _big_map or _pause or _down or stage.player.vitals.is_down:
+		return
+	stage.player.input.enabled = false
+	_touch.release_all()
+	_was_captured = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_overlay.hide()
+	_big_map = MapPanel.new()
+	_big_map.survivor = stage.player.survivor
+	_big_map.hud = _survival
+	_big_map.camp = stage.camp_point()
+	_big_map.closed.connect(close_map)
+	_root.add_child(_big_map)
+
+
+func close_map() -> void:
+	if _big_map == null:
+		return
+	_big_map.queue_free()
+	_big_map = null
+	_overlay.show()
+	if not stage.player.vitals.is_down:
+		stage.player.input.enabled = true
+		if not GameSettings.use_touch_controls():
+			_capture_mouse()
+
+
 func _fade_through_black() -> void:
 	var black := ColorRect.new()
 	black.color = Color(0, 0, 0, 0)
@@ -206,6 +247,7 @@ func _fade_through_black() -> void:
 
 func _on_collapsed(cause: String) -> void:
 	close_bag()
+	close_map()
 	_touch.release_all()
 	_was_captured = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -255,6 +297,7 @@ func pause() -> void:
 	if _pause or _down:
 		return
 	close_bag()
+	close_map()
 	_was_captured = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_touch.release_all()

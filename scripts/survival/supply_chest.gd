@@ -8,6 +8,7 @@ var title := "Chest"
 var mesh_name := "storage_box"
 var content := Inventory.new(20, 80.0)
 var was_opened := false
+var is_drop := false                  ## Came down on a parachute.
 
 
 func _ready() -> void:
