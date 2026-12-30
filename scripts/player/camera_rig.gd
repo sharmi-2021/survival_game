@@ -14,10 +14,14 @@ const EYE_HEIGHT := 1.52
 const SHOULDER := 0.38
 const FOV := 66.0
 const RUN_FOV := 73.0
+const AIM_FOV := 46.0
+const AIM_ZOOM := 1.55
 
 var yaw := 0.0
 var pitch := deg_to_rad(-9.0)
 var zoom := 3.6
+
+var aim := 0.0                       ## 0..1, set by Combat while a weapon is raised.
 
 var _target: PlayerController
 var _zoom_now := 3.6
@@ -47,10 +51,15 @@ func snap(new_yaw: float) -> void:
 
 ## `motion` is in screen pixels.
 func add_look(motion: Vector2, speed: float) -> void:
-	var scaled := motion * speed * GameSettings.look_sensitivity
+	var scaled := motion * speed * GameSettings.look_sensitivity * lerpf(1.0, 0.55, aim)
 	yaw = wrapf(yaw - scaled.x, -PI, PI)
 	var vertical := scaled.y if GameSettings.invert_y else -scaled.y
 	pitch = clampf(pitch + vertical, PITCH_MIN, PITCH_MAX)
+
+
+## Recoil: a short push upwards, in radians.
+func kick(amount: float) -> void:
+	pitch = clampf(pitch + amount, PITCH_MIN, PITCH_MAX)
 
 
 func add_zoom(amount: float) -> void:
@@ -72,7 +81,7 @@ func _process(delta: float) -> void:
 	var stick := Input.get_vector(&"look_left", &"look_right", &"look_up", &"look_down")
 	if stick != Vector2.ZERO:
 		add_look(stick * delta, STICK_SPEED)
-	_zoom_now = lerpf(_zoom_now, zoom, 1.0 - exp(-10.0 * delta))
+	_zoom_now = lerpf(_zoom_now, lerpf(zoom, minf(zoom, AIM_ZOOM), aim), 1.0 - exp(-10.0 * delta))
 	var at := _target.get_global_transform_interpolated().origin
 	# smooth height only, so steps and bumps do not shake the view
 	_height = lerpf(_height, at.y, 1.0 - exp(-16.0 * delta))
@@ -81,11 +90,11 @@ func _process(delta: float) -> void:
 	at.y = _height
 	_place(at)
 	var running := clampf(inverse_lerp(3.0, PlayerController.RUN_SPEED, _target.horizontal_speed()), 0.0, 1.0)
-	camera.fov = lerpf(camera.fov, lerpf(FOV, RUN_FOV, running), 1.0 - exp(-5.0 * delta))
+	camera.fov = lerpf(camera.fov, lerpf(lerpf(FOV, RUN_FOV, running), AIM_FOV, aim), 1.0 - exp((-14.0 if aim > 0.0 else -5.0) * delta))
 
 
 func _place(at: Vector3) -> void:
 	var turn := Basis(Vector3.UP, yaw)
-	global_position = at + Vector3.UP * EYE_HEIGHT + turn.x * SHOULDER * clampf(_zoom_now / 3.0, 0.5, 1.0)
+	global_position = at + Vector3.UP * EYE_HEIGHT + turn.x * maxf(SHOULDER * clampf(_zoom_now / 3.0, 0.5, 1.0), 0.66 * aim)
 	arm.rotation = Vector3(pitch, yaw, 0.0)
 	arm.spring_length = _zoom_now

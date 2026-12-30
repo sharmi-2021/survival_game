@@ -11,6 +11,7 @@ const VOID_Y := -20.0
 
 var is_built := false
 var player: PlayerController
+var world: SurvivalWorld
 
 @onready var terrain: ForestTerrain = $Terrain
 @onready var water: RiverWater = $Water
@@ -93,7 +94,17 @@ func build(progress: Callable) -> void:
 	await grass.fill(spawn)
 	GameSettings.changed.connect(_apply_quality)
 
-	progress.call(0.94, "Waking up")
+	progress.call(0.90, "Waking the animals")
+	await get_tree().process_frame
+	world = SurvivalWorld.new()
+	world.name = "World"
+	world.visible = false
+	add_child(world)
+	move_child(world, players.get_index())
+	world.setup(terrain, vegetation, WORLD_SEED)
+	await world.populate(spawn, camp_at)
+
+	progress.call(0.96, "Waking up")
 	ambience.setup(terrain)
 	await get_tree().process_frame
 	_spawn_player()
@@ -111,7 +122,10 @@ func build(progress: Callable) -> void:
 
 
 func _world_parts() -> Array[Node3D]:
-	return [terrain, water, vegetation, grass, camp, players]
+	var parts: Array[Node3D] = [terrain, water, vegetation, grass, camp, players]
+	if world:
+		parts.insert(4, world)
+	return parts
 
 
 func _show_world(on: bool) -> void:
@@ -124,6 +138,7 @@ func _spawn_player() -> void:
 	player.name = "Player1"
 	player.terrain = terrain
 	players.add_child(player)
+	player.survivor.world = world
 	respawn()
 
 

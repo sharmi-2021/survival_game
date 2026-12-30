@@ -44,7 +44,11 @@ The package name is `com.hundreddays.lastsurvivors`. Change it before the first 
 godot --headless --path . res://tests/test_runner.tscn
 ```
 
-This plays the real stage without a window: walking, running, jumping, tree and mountain collision, wading, camera limits, three-finger touch input, pause and settings. Exit code 0 means everything passed.
+This plays the real stage without a window: movement, camera, touch, pause, gathering, crafting, building, drinking, hunting, every weapon, animals, the bag and losing a life. Exit code 0 means everything passed.
+
+Add `--fixed-fps 60` before `--path` to run faster than real time, and test names after `--` to run only those, for example `-- bow rifle`.
+
+`res://tools/capture_survival.tscn` takes pictures of items, animals and screens.
 
 ## Rebuilding assets
 
@@ -54,6 +58,8 @@ All models, textures and sounds are made by scripts, so they can be changed and 
 python3 tools/build_textures.py  assets/textures
 python3 tools/build_audio.py     assets/audio
 python3 tools/build_nature.py    assets/models/forest_kit.glb
+python3 tools/build_animals.py   assets/models
+python3 tools/build_items.py     assets/models/items.glb assets/icons
 python3 tools/build_character.py <makehuman>/makehuman/data assets/models/survivor.glb
 ```
 

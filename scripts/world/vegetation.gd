@@ -14,6 +14,7 @@ const LOD_FADE := 6.0
 var tree_positions: Array[Vector3] = []
 
 var _terrain: ForestTerrain
+var _tree_cells: Dictionary[Vector2i, PackedInt32Array] = {}
 var _rng := RandomNumberGenerator.new()
 var _groups: Dictionary[String, Array] = {}     # "mesh|region" -> Array[Transform3D]
 var _near: Array[GeometryInstance3D] = []
@@ -77,11 +78,34 @@ func place_trees(clearings: Array[Vector3]) -> void:
 					kind = "oak_a" if fmod(kind_roll * 97.0, 1.0) < 0.5 else "oak_b"
 			var origin := Vector3(x, y - 0.05, z)
 			_add(kind, Transform3D(Basis(Vector3.UP, turn).scaled(Vector3.ONE * size), origin))
+			var key := _tree_cell(origin)
+			if not _tree_cells.has(key):
+				_tree_cells[key] = PackedInt32Array()
+			_tree_cells[key].append(tree_positions.size())
 			tree_positions.append(origin)
 			var collider := CollisionShape3D.new()
 			collider.shape = shapes[kind]
 			collider.position = origin + Vector3.UP * 2.2
 			_trunks.add_child(collider)
+
+
+func _tree_cell(at: Vector3) -> Vector2i:
+	return Vector2i(floori(at.x / TREE_SPACING), floori(at.z / TREE_SPACING))
+
+
+## Index of the nearest tree within `radius` (at most TREE_SPACING), or -1.
+func nearest_tree(at: Vector3, radius: float) -> int:
+	var best := -1
+	var best_distance := radius
+	var home := _tree_cell(at)
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			for i: int in _tree_cells.get(home + Vector2i(dx, dz), PackedInt32Array()):
+				var distance := Vector2(tree_positions[i].x - at.x, tree_positions[i].z - at.z).length()
+				if distance < best_distance:
+					best_distance = distance
+					best = i
+	return best
 
 
 func place_undergrowth(clearings: Array[Vector3]) -> void:

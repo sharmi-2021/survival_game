@@ -38,6 +38,10 @@ static func survivor(surface_name: String) -> Material:
 			look = {"roughness": 0.62, "brightness": 1.0}
 		"Eye":
 			look = {"roughness": 0.12, "brightness": 1.0}
+		"Item":
+			look = {"roughness": 0.75, "brightness": 1.5}
+		"Fur":
+			look = {"roughness": 0.92, "brightness": 2.0}
 		"Leather":
 			look["roughness"] = 0.6
 	return _shader("survivor_" + surface_name, "survivor", {}, look)

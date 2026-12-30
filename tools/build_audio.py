@@ -149,3 +149,81 @@ for k, (at, f) in enumerate([(3, 659.26), (4.2, 523.25), (11.4, 440), (12.5, 523
 mus += .35 * shaped(T, band(80, 300, -.5)) * (.6 + .4 * lfo(T, 2))
 save("menu_theme", mus, 0.6)
 print("audio written to", OUT)
+
+# survival: tools, weapons, food, animals ----------------------------------------
+
+
+def tone(sec, f0, f1=None, wob=0.0, rate=0.0):
+    """Sine that glides from f0 to f1 with optional vibrato."""
+    n_ = int(sec * SR)
+    f = np.linspace(f0, f1 or f0, n_) * (1 + wob * np.sin(2 * np.pi * rate * np.arange(n_) / SR))
+    return np.sin(2 * np.pi * np.cumsum(f) / SR)
+
+
+def hiss(sec, lo, hi, tilt=0.0):
+    return shaped(sec, band(lo, hi, tilt))
+
+
+def mix(sec, *parts):
+    out = np.zeros(int(sec * SR))
+    for at, a in parts:
+        i = int(at * SR)
+        m = min(len(a), len(out) - i)
+        out[i:i + m] += a[:m]
+    return out
+
+
+def hit(sec, lo, hi, attack, decay, tilt=0.0):
+    a = hiss(sec, lo, hi, tilt)
+    return a * env(len(a), attack, decay)
+
+
+def voice(sec, f0, f1, formants, breath=0.2, wob=0.02, rate=9, attack=0.03, hold=0.6):
+    """Buzz through formant filters: grunts, growls and calls."""
+    n_ = int(sec * SR)
+    f = np.interp(np.linspace(0, 1, n_), np.linspace(0, 1, len(f0)), f0) if isinstance(f0, (list, tuple)) else np.linspace(f0, f1, n_)
+    f = f * (1 + wob * np.sin(2 * np.pi * rate * np.arange(n_) / SR) + wob * 0.6 * lfo(sec, 23)[:n_])
+    ph = np.cumsum(f) / SR
+    buzz = 2 * (ph % 1) - 1 + breath * rng.standard_normal(n_)
+    sp = np.fft.rfft(buzz)
+    fr = np.fft.rfftfreq(n_, 1 / SR)
+    gain = sum(g / (1 + ((fr - c) / w) ** 2) for c, w, g in formants)
+    a = np.fft.irfft(sp * gain, n_)
+    t_ = np.linspace(0, 1, n_)
+    return a * np.minimum(t_ * sec / attack, 1) * np.clip((1 - t_) / (1 - hold), 0, 1) ** 1.3
+
+
+save("pickup", mix(.28, (0, hit(.2, 700, 3500, .004, .035)), (.05, 0.5 * hit(.2, 300, 1200, .006, .05))), .45)
+save("swing", mix(.32, (0, hiss(.32, 400, 1900, -.3) * np.sin(np.pi * np.linspace(0, 1, int(.32 * SR))) ** 3)), .4)
+save("chop", mix(.4, (0, hit(.4, 180, 900, .001, .05)), (0, 1.6 * tone(.4, 210, 120) * env(int(.4 * SR), .001, .045)), (.002, .6 * hit(.2, 1800, 5200, .001, .018))), .8)
+save("mine", mix(.4, (0, hit(.3, 1500, 6000, .0008, .03)), (0, .8 * tone(.4, 1850) * env(int(.4 * SR), .0008, .06)), (0, tone(.4, 260, 160) * env(int(.4 * SR), .001, .03))), .6)
+save("hit_flesh", mix(.35, (0, hit(.3, 90, 700, .002, .05)), (0, 1.5 * tone(.3, 130, 60) * env(int(.3 * SR), .002, .06))), .75)
+save("bow_draw", hiss(.7, 250, 1100) * (np.sin(np.linspace(0, 60, int(.7 * SR)) ** 1.3) > .4) * np.linspace(.2, 1, int(.7 * SR)), .22)
+save("bow_release", mix(.45, (0, tone(.45, 190, 150, .03, 40) * env(int(.45 * SR), .001, .07)), (0, .5 * hit(.3, 900, 4200, .001, .05))), .6)
+save("arrow_hit", mix(.3, (0, hit(.2, 300, 2400, .0008, .022)), (.01, .6 * tone(.28, 95, 88, .1, 32) * env(int(.28 * SR), .002, .09))), .6)
+crack = hit(1.9, 60, 6000, .0004, .035) * 2.4 + hit(1.9, 50, 500, .001, .16) * 1.5
+echo = mix(1.9, (0, crack), (.17, .30 * hit(1.6, 70, 1500, .02, .25)), (.42, .20 * hit(1.4, 70, 900, .05, .35)), (.75, .10 * hit(1.1, 60, 600, .08, .4)))
+save("gunshot", np.tanh(echo * .8), .95)
+save("reload", mix(.8, (0, hit(.1, 1500, 6000, .0008, .012)), (.10, .7 * hit(.2, 700, 3000, .02, .05)), (.36, .8 * hit(.2, 700, 3000, .02, .04)), (.52, 1.2 * hit(.1, 1200, 5500, .0008, .015))), .5)
+save("eat", mix(.95, *[(k * .24 + rng.uniform(0, .03), hit(.16, 500, 3200, .008, .035)) for k in range(4)]), .5)
+save("drink", mix(1.0, *[(k * .3, tone(.12, 260 + 40 * k, 620, .05, 30) * env(int(.12 * SR), .012, .04)) for k in range(3)], (0, .12 * hiss(1.0, 500, 2500) * lfo(1.0, .5))), .5)
+save("splash", mix(.8, (0, hit(.8, 500, 5000, .004, .12)), (.03, .5 * hit(.6, 200, 1200, .01, .10))), .6)
+save("bite", mix(.7, *[(k * .13, hit(.3, 600, 3500, .003, .05)) for k in range(4)]), .6)
+T = 5
+crackle = np.zeros(int(T * SR))
+for _ in range(150):
+    c_ = hit(.03, 900, 7000, .0005, rng.uniform(.002, .008)) * rng.uniform(.1, 1) ** 2
+    i = rng.integers(len(crackle))
+    crackle[(i + np.arange(len(c_))) % len(crackle)] += c_ * 1.6
+save("fire", shaped(T, band(80, 500, -.6)) * (.35 + .1 * lfo(T, 7)) + crackle, .6)
+save("craft", mix(.9, (0, hit(.2, 300, 2200, .001, .03)), (.22, .9 * hit(.2, 400, 2600, .001, .03)), (.42, .6 * hiss(.3, 900, 3800) * np.sin(np.pi * np.linspace(0, 1, int(.3 * SR)))), (.74, hit(.15, 250, 1800, .001, .03))), .55)
+save("place", mix(.5, (0, hit(.4, 80, 600, .002, .07)), (.12, .7 * hit(.3, 200, 1500, .001, .03)), (.2, .5 * hit(.3, 200, 1800, .001, .03))), .7)
+save("open_box", mix(.7, (0, voice(.4, [95, 140, 120], None, [(700, 200, 1), (1500, 300, .6)], .1, .08, 17)), (.38, .8 * hit(.3, 120, 900, .001, .05))), .45)
+save("hurt", voice(.38, [150, 175, 120], None, [(650, 130, 1), (1100, 160, .7), (2500, 300, .2)], .25, .02, 11, .012, .35), .6)
+save("deer_call", voice(.8, [330, 420, 300], None, [(700, 160, 1), (1500, 260, .7), (3000, 500, .3)], .9, .03, 13, .05, .5), .6)
+save("boar_grunt", mix(.8, (0, voice(.28, [80, 105, 70], None, [(320, 110, 1), (900, 200, .5), (2100, 400, .2)], .8, .12, 31, .015, .5)),
+                       (.36, voice(.36, [85, 120, 65], None, [(360, 110, 1), (950, 200, .5), (2100, 400, .2)], .8, .12, 29, .015, .5))), .75)
+save("wolf_growl", voice(1.3, [62, 78, 70, 84, 60], None, [(280, 90, 1), (760, 160, .6), (1900, 400, .25)], .7, .10, 27, .12, .7), .75)
+howl = voice(2.8, [280, 430, 470, 460, 440, 330], None, [(480, 120, 1), (950, 160, .35)], .06, .012, 5.5, .25, .6)
+save("wolf_howl", mix(3.6, (0, howl), (.35, .28 * howl), (.75, .14 * howl)), .6)
+save("level", mix(1.2, *[(k * .13, tone(.9, f) * env(int(.9 * SR), .006, .22)) for k, f in enumerate((392, 494, 587))]), .35)

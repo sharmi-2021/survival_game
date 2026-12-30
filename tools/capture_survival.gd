@@ -1,0 +1,153 @@
+extends Node
+## Saves pictures of the survival features: weapons in the hand, animals, screens.
+##   godot --fixed-fps 60 --path . res://tools/capture_survival.tscn -- <folder> [shot,shot,...] [quality 0-2] [touch]
+
+const ALL := "hud,spear,axe,chop,rifle,rifle_side,bow,bow_side,torch,eat,deer,boar,wolf,rabbit,fire,camp,berries,bag,craft,chest,down"
+
+var stage: ForestStage
+var s: Survivor
+
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	var folder: String = args[0]
+	var wanted: PackedStringArray = (args[1] if args.size() > 1 and args[1] != "all" else ALL).split(",")
+	GameSettings.quality = int(args[2]) if args.size() > 2 else 1
+	if args.has("touch"):
+		GameSettings.touch_mode = GameSettings.TouchMode.ON
+	GameSettings.apply()
+	if args.has("touch"):
+		get_window().content_scale_factor = 1.25
+	await get_tree().process_frame
+	RenderingServer.render_loop_enabled = false
+	stage = load("res://scenes/world/forest_stage.tscn").instantiate()
+	add_child(stage)
+	await stage.build(func(_v: float, _t: String) -> void: pass)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	s = stage.player.survivor
+	for id: String in ["spear", "stone_axe", "bow", "rifle", "torch", "stone_knife"]:
+		s.collect(id, 1)
+	for entry: Array in [["arrow", 12], ["cartridge", 9], ["wood", 8], ["stone", 5], ["leaves", 14], ["berries", 6], ["apple", 3], ["raw_meat", 2], ["cooked_meat", 1], ["flask_river", 1], ["herb", 3]]:
+		s.inventory.add(entry[0], entry[1])
+	await _wait(400)
+	for shot in wanted:
+		await _shoot(folder, shot)
+	get_tree().quit()
+
+
+func _wait(ticks: int) -> void:
+	for i in ticks:
+		await get_tree().physics_frame
+
+
+func _view(yaw_offset: float, pitch: float, zoom: float) -> void:
+	var rig := stage.player.camera_rig
+	rig.yaw = stage.player.visual.rotation.y + yaw_offset
+	rig.pitch = pitch
+	rig.zoom = zoom
+	rig._zoom_now = zoom
+
+
+func _shoot(folder: String, shot: String) -> void:
+	var player := stage.player
+	var at := stage.spawn_point()
+	var hud: GameHud = stage.get_node("Hud")
+	player.teleport(at, at + Vector3(0, 0, -20))
+	s.hold("")
+	player.input.release_hands()
+	var animal: Animal = null
+	_view(0.0, -0.12, 3.2)
+	await _wait(10)
+	match shot:
+		"spear", "axe", "torch":
+			s.hold({"spear": "spear", "axe": "stone_axe", "torch": "torch"}[shot])
+			_view(0.9, -0.08, 2.4)
+			await _wait(60)
+		"chop":
+			s.hold("stone_axe")
+			_view(0.0, -0.08, 2.4)
+			player.visual.play_action("chop")
+			await _wait(20)
+			_view(1.1, -0.08, 2.4)
+		"rifle", "bow", "rifle_side", "bow_side":
+			s.hold(shot.get_slice("_", 0))
+			player.input.aim_held = true
+			if shot.begins_with("bow"):
+				player.input.attack_held = true
+			await _wait(70)
+			if shot.ends_with("side"):
+				s.set_physics_process(false)
+				s.combat.set_physics_process(false)
+				player.set_physics_process(false)
+				player.camera_rig.aim = 0.0
+				_view(1.45, -0.02, 2.0)
+				await _wait(3)
+		"eat":
+			_view(2.5, -0.05, 1.8)
+			player.visual.play_action("eat")
+			await _wait(16)
+		"deer", "boar", "wolf", "rabbit":
+			var distance: float = {"deer": 6.0, "boar": 4.4, "wolf": 4.2, "rabbit": 2.4}[shot]
+			animal = stage.world.wildlife.spawn(shot, at + Vector3(0.6, 0, -distance), 990)
+			animal._heading = 1.1
+			animal._want_heading = 1.1
+			animal._state_time = 99.0
+			animal._think = 99.0
+			animal.state = Animal.State.GRAZE if shot == "deer" else Animal.State.IDLE
+			if shot == "deer":
+				var second := stage.world.wildlife.spawn(shot, at + Vector3(-2.2, 0, -7.4), 990)
+				second._heading = -0.8
+				second._want_heading = -0.8
+				second._think = 99.0
+				second.state = Animal.State.IDLE
+			_view(0.0, -0.16 if shot != "rabbit" else -0.35, 2.4)
+			await _wait(40)
+		"fire", "camp":
+			var spot := stage.camp_point() + Vector3(2.0, 0.0, 7.0)
+			player.teleport(stage.world.ground(spot) + Vector3.UP * 0.1, stage.camp_point() + Vector3(5, 0, 0))
+			await _wait(10)
+			if stage.world.campfires.is_empty():
+				s.inventory.add("campfire")
+				s.place("campfire")
+				s.inventory.add("storage_box")
+				stage.world.build("storage_box", spot + Vector3(-2.2, 0, -2.0), 0.6)
+			_view(0.5 if shot == "fire" else 0.0, -0.28, 3.0)
+			await _wait(170)
+		"berries":
+			var bush: Interactable = null
+			for cell: Array in stage.world._cells.values():
+				for thing: Interactable in cell:
+					if String(thing.prompt.call(s)) == "Pick wild berries" and (bush == null or thing.position.distance_to(at) < bush.position.distance_to(at)):
+						bush = thing
+			player.teleport(stage.world.ground(bush.position + Vector3(0, 0, 1.7)) + Vector3.UP * 0.1, bush.position)
+			_view(0.0, -0.3, 2.2)
+			await _wait(20)
+		"bag", "craft":
+			hud.open_bag()
+			hud._bag._selected = "rifle"
+			if shot == "craft":
+				hud._bag.tab = BagPanel.Tab.CRAFT
+			hud._bag._rebuild()
+			await _wait(4)
+		"chest":
+			hud.open_bag(stage.world.chests[0])
+			await _wait(4)
+		"down":
+			s.take_hit(500, "a wolf", Vector3.ZERO)
+			_view(1.2, -0.25, 3.4)
+			await _wait(140)
+	stage.grass.clear()
+	await stage.grass.fill(player.global_position)
+	RenderingServer.render_loop_enabled = true
+	for i in 3:
+		await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(folder.path_join(shot + ".png"))
+	RenderingServer.render_loop_enabled = false
+	hud.close_bag()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	for node: Node in [s, s.combat, player]:
+		node.set_physics_process(true)
+	if animal:
+		for other in stage.world.wildlife.animals.duplicate():
+			if other.herd == 990:
+				stage.world.wildlife._remove(other)

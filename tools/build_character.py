@@ -68,6 +68,13 @@ def tail_of(bone):
     return joint(rig["bones"][bone]["tail"])
 
 
+def grip_point(s):
+    """Middle of the closed fist."""
+    knuckle, thumb, wrist = head_of(f"finger3-1.{s}"), head_of(f"finger1-2.{s}"), head_of(f"wrist.{s}")
+    down = np.array([-1.0 if s == "L" else 1.0, 0, -1.0]) / math.sqrt(2)      # towards the palm
+    return knuckle * 0.8 + wrist * 0.1 + thumb * 0.1 + down * 0.028
+
+
 BONES = [  # name, parent, head source, tail source
     ("Hips", None, head_of("spine05"), head_of("spine04")),
     ("Spine", "Hips", head_of("spine04"), head_of("spine02")),
@@ -84,6 +91,8 @@ for s in "LR":
         (f"Fingers1.{s}", f"Hand.{s}", head_of(f"finger3-1.{s}"), head_of(f"finger3-2.{s}")),
         (f"Fingers2.{s}", f"Fingers1.{s}", head_of(f"finger3-2.{s}"), tail_of(f"finger3-3.{s}")),
         (f"Thumb.{s}", f"Hand.{s}", head_of(f"finger1-2.{s}"), tail_of(f"finger1-3.{s}")),
+        # Held items hang on this bone. Its rest pose points forward, whatever the hand does.
+        (f"Grip.{s}", f"Hand.{s}", grip_point(s), grip_point(s) + np.array([0, -0.06, 0])),
         (f"UpperLeg.{s}", "Hips", head_of(f"upperleg01.{s}"), head_of(f"lowerleg01.{s}")),
         (f"LowerLeg.{s}", f"UpperLeg.{s}", head_of(f"lowerleg01.{s}"), head_of(f"foot.{s}")),
         (f"Foot.{s}", f"LowerLeg.{s}", head_of(f"foot.{s}"), head_of(f"toe2-1.{s}")),
@@ -608,6 +617,64 @@ def set_arm(D, s, swing, elbow, spread=9.0, inward=8.0, curl=28.0):
     D[f"Thumb.{s}"] = fq @ Quaternion(curl_axis, math.radians(curl * 0.4))
 
 
+def joint_pos(D, bone, off):
+    """Where a joint is, given the armature-space rotations in D."""
+    if PARENT[bone] is None:
+        return HV[bone] + off
+    par = PARENT[bone]
+    return joint_pos(D, par, off) + D[par] @ (HV[bone] - HV[par])
+
+
+def reach(D, s, off, grip, elbow_dir, hand_dir, item, curl=62.0):
+    """Two-bone IK that puts the fist at `grip` with the held item turned to `item`."""
+    par_chain = ("Spine", "Chest")
+    for b in par_chain:
+        D.setdefault(b, D["Hips"])
+    cq = D["Chest"]
+    D[f"Shoulder.{s}"] = cq
+    upper, lower = f"UpperArm.{s}", f"LowerArm.{s}"
+    lu = (HV[lower] - HV[upper]).length
+    ll = (HV[f"Hand.{s}"] - HV[lower]).length
+    root = joint_pos(D, upper, off)
+    hq = Q0
+    for _ in range(4):
+        wrist = grip - hq @ (HV[f"Grip.{s}"] - HV[f"Hand.{s}"])
+        v = wrist - root
+        dist = min(v.length, (lu + ll) * 0.998)
+        v.normalize()
+        a = math.acos(max(-1, min(1, (lu ** 2 + dist ** 2 - ll ** 2) / (2 * lu * dist))))
+        pole = (elbow_dir - v * elbow_dir.dot(v)).normalized()
+        up = v * math.cos(a) + pole * math.sin(a)
+        fore = (v * dist - up * lu).normalized()
+        D[upper] = (cq @ bone_dir_full(upper, lower)).rotation_difference(up) @ cq
+        D[lower] = (D[upper] @ bone_dir_full(lower, f"Hand.{s}")).rotation_difference(fore) @ D[upper]
+        hq = (D[lower] @ bone_dir_full(f"Hand.{s}", f"Fingers1.{s}")).rotation_difference(
+            (fore + hand_dir.normalized() * 0.6).normalized()) @ D[lower]
+        # roll the hand about the forearm so the knuckles line up with the item
+        axis = (hq @ bone_dir_full(f"Hand.{s}", f"Fingers1.{s}")).normalized()
+        want = item @ Vector((0, -1, 0))
+        have = hq @ Vector((0, -1, 0))
+        want, have = want - axis * want.dot(axis), have - axis * have.dot(axis)
+        if want.length > 0.2 and have.length > 0.2:
+            ang = have.angle(want) * (1 if have.cross(want).dot(axis) > 0 else -1)
+            hq = Quaternion(axis, max(-1.4, min(1.4, ang))) @ hq
+    D[f"Hand.{s}"] = hq
+    curl_fingers(D, s, hq, curl)
+    D[f"Grip.{s}"] = item
+
+
+def curl_fingers(D, s, fq, curl):
+    sx = 1 if s == "L" else -1
+    hand_axis = (HV[f"Fingers1.{s}"] - HV[f"Hand.{s}"]).normalized()
+    palm = (HV[f"Thumb.{s}"] - HV[f"Hand.{s}"]).cross(hand_axis).normalized()
+    curl_axis = hand_axis.cross(palm).normalized()
+    if (Quaternion(curl_axis, 0.5) @ hand_axis - hand_axis).dot(Vector((-sx, 0, -0.3))) < 0:
+        curl_axis = -curl_axis
+    D[f"Fingers1.{s}"] = fq @ Quaternion(curl_axis, math.radians(curl))
+    D[f"Fingers2.{s}"] = fq @ Quaternion(curl_axis, math.radians(curl * 2.3))
+    D[f"Thumb.{s}"] = fq @ Quaternion(curl_axis, math.radians(curl * 0.4))
+
+
 def ankle_from_ball(s, ball, pitch):
     """Ankle position when the boot is pitched (degrees, + = toes down) about the ball."""
     off = HV[f"Foot.{s}"] - Vector((HV[f"Toes.{s}"].x, HV[f"Toes.{s}"].y, 0))
@@ -754,6 +821,96 @@ still("jump", 20, lambda t: air(t, True))
 still("fall", 30, lambda t: air(t, False))
 still("land", 14, land)
 
+
+# --- hands: aiming, tools, eating (played on the upper body only)
+SHOULDER_Z = HEAD["UpperArm.R"][2]
+
+
+def base_body(twist=0.0, lean=2.0, look=0.0):
+    D = {"Hips": Q0, "Spine": rot(Z, twist * 0.4) @ rot(X, lean * 0.5), "Chest": rot(Z, twist) @ rot(X, lean),
+         "Neck": rot(Z, twist * 0.4) @ rot(X, lean * 0.4 - look * 0.4), "Head": rot(X, -look * 0.75)}
+    return D
+
+
+def aim_rifle(pitch):
+    def fn(t):
+        q = rot(X, -pitch)
+        pivot = Vector((-0.10, 0.0, SHOULDER_Z))
+        D = base_body(-24, 5 - pitch * 0.35, pitch)
+        D["Head"] = rot(X, -pitch * 0.8) @ rot(Y, -7)
+        grip = pivot + q @ Vector((-0.02, -0.30, 0.015))
+        reach(D, "R", Q0 @ Vector((0, 0, 0)), grip, Vector((-1, 0.2, -0.8)), q @ Vector((0.1, -1, 0.1)), q)
+        reach(D, "L", Vector((0, 0, 0)), grip + q @ Vector((0.012, -0.29, 0.02)), Vector((0.35, 0, -1)), q @ Vector((-0.2, -1, 0.25)), q, 48)
+        return D, Vector((0, 0, 0))
+    return fn
+
+
+def aim_bow(pitch):
+    def fn(t):
+        q = rot(X, -pitch)
+        pivot = Vector((-0.02, 0.0, SHOULDER_Z + 0.02))
+        D = base_body(-58, 2 - pitch * 0.25, pitch)
+        reach(D, "L", Vector((0, 0, 0)), pivot + q @ Vector((-0.02, -0.66, 0.0)), Vector((1, 0, -0.5)), q @ Vector((0, -1, 0.1)), q)
+        reach(D, "R", Vector((0, 0, 0)), pivot + q @ Vector((-0.05, -0.13, 0.03)), Vector((-0.6, 1, 0.12)), q @ Vector((0.2, -1, 0)), q, 40)
+        return D, Vector((0, 0, 0))
+    return fn
+
+
+def track(keys, t):
+    """Smooth value between (time, value...) keys."""
+    for a, b in zip(keys, keys[1:]):
+        if t <= b[0]:
+            k = sstep(a[0], b[0], t)
+            return [x + (y - x) * k for x, y in zip(a[1:], b[1:])]
+    return list(keys[-1][1:])
+
+
+def hand_clip(keys, elbow, off_hand=None):
+    """keys: time, grip x y z, item pitch (degrees up), chest twist, chest lean."""
+    def fn(t):
+        x, y, z, pitch, twist, lean = track(keys, t)
+        D = base_body(twist, lean)
+        q = rot(X, -pitch)
+        reach(D, "R", Vector((0, 0, 0)), Vector((x, y, z)), elbow, q @ Vector((0, -0.6, -0.6)), q)
+        if off_hand:
+            reach(D, "L", Vector((0, 0, 0)), Vector((x, y, z)) + q @ off_hand, Vector((1, 0.1, -0.6)), q @ Vector((-0.5, -0.6, -0.4)), q)
+        else:
+            set_arm(D, "L", 12, 40, spread=16, inward=8, curl=30)
+        return D, Vector((0, 0, 0))
+    return fn
+
+
+REST_GRIP = (-0.27, -0.12, 0.95, -8, 0, 2)
+still("chop", 22, hand_clip([(0, *REST_GRIP), (0.36, -0.24, -0.02, 1.80, 118, 26, -5), (0.44, -0.24, -0.04, 1.80, 112, 26, -5),
+                             (0.60, -0.08, -0.52, 1.16, -14, -20, 18), (0.72, -0.08, -0.52, 1.12, -18, -20, 18), (1, *REST_GRIP)], Vector((-1, 0.3, -0.5))))
+still("stab", 20, hand_clip([(0, -0.24, -0.02, 1.12, 0, 0, 2), (0.34, -0.27, 0.16, 1.16, 2, 34, 0), (0.54, -0.10, -0.56, 1.24, -2, -30, 14),
+                             (0.66, -0.10, -0.56, 1.24, -2, -30, 14), (1, -0.24, -0.02, 1.12, 0, 0, 2)], Vector((-0.8, 0.8, -0.3))))
+still("gather", 26, hand_clip([(0, *REST_GRIP), (0.42, -0.10, -0.50, 0.62, -20, -14, 46), (0.62, -0.10, -0.50, 0.60, -20, -14, 48), (1, *REST_GRIP)], Vector((-1, 0.4, 0.2))))
+still("eat", 40, hand_clip([(0, *REST_GRIP), (0.30, -0.05, -0.19, 1.50, 55, 0, 3), (0.42, -0.05, -0.17, 1.53, 62, 0, 1),
+                            (0.55, -0.05, -0.19, 1.50, 55, 0, 3), (0.70, -0.05, -0.17, 1.53, 62, 0, 1), (1, *REST_GRIP)], Vector((-1, 0, -0.7))))
+for tag, angle in (("down", -45), ("mid", 0), ("up", 45)):
+    still(f"rifle_{tag}", 2, aim_rifle(angle))
+    still(f"bow_{tag}", 2, aim_bow(angle))
+
+
+def die(t):
+    k = sstep(0, 0.8, t)
+    knees = sstep(0, 0.45, t)
+    off = Vector((0, -0.55 * k, -0.38 * knees - (hip_z - 0.38 - 0.13) * sstep(0.35, 0.8, t)))
+    q = rot(X, 88 * k)
+    D = {"Hips": q, "Spine": rot(X, 88 * k + 6 * knees), "Chest": rot(X, 86 * k + 10 * knees * (1 - k)), "Neck": rot(X, 80 * k),
+         "Head": rot(X, 84 * k) @ rot(Z, 40 * k)}
+    for s, sx in (("L", 1), ("R", -1)):
+        bend = 95 * knees * (1 - k) + (14 if s == "L" else 4) * k
+        D[f"UpperLeg.{s}"] = q @ rot(X, -bend * 0.35) @ rot(Y, -sx * 7 * k)
+        D[f"LowerLeg.{s}"] = q @ rot(X, bend * 0.65) @ rot(Y, -sx * 7 * k)
+        D[f"Foot.{s}"] = q @ rot(X, 40 * k + bend * 0.5)
+        set_arm(D, s, 10 + 60 * k, 20 + 50 * k, spread=14 + 40 * k, inward=6, curl=26)
+    return D, off
+
+
+still("die", 40, die)
+
 tris = sum(len(p.vertices) - 2 for o in OBJECTS for p in o.data.polygons)
 print("TRIANGLES", tris, "BONES", len(ORDER))
 
@@ -791,7 +948,20 @@ if PREVIEW:
     cam.data.lens = 60
     scene.collection.objects.link(cam)
     scene.camera = cam
-    shots = [("idle", 0, 200, 4.4, .92), ("idle", 0, 20, 4.4, .92), ("idle", 0, 200, 1.1, 1.62),
+    if len(sys.argv) > 4:                                        # only the new clips
+        shots = [("rifle_mid", 0, 200, 3, 1.2), ("rifle_mid", 0, 270, 3, 1.2), ("bow_mid", 0, 200, 3, 1.2), ("bow_mid", 0, 90, 3, 1.2),
+                 ("chop", 8, 230, 3.6, 1.1), ("chop", 14, 230, 3.6, 1.1), ("stab", 6, 230, 3.6, 1.1), ("stab", 11, 230, 3.6, 1.1),
+                 ("gather", 14, 230, 3.6, .9), ("eat", 16, 200, 2.4, 1.3), ("die", 16, 250, 4.4, .6), ("die", 40, 250, 4.4, .4)]
+        rod = bpy.data.objects.new("Rod", bpy.data.meshes.new("Rod"))
+        rb = bmesh.new()
+        bmesh.ops.create_cone(rb, cap_ends=True, segments=8, radius1=0.02, radius2=0.004, depth=0.8, matrix=Matrix.Translation((0, 0.3, 0)) @ Matrix.Rotation(-math.pi / 2, 4, "X"))
+        rb.to_mesh(rod.data)
+        rb.free()
+        rod.parent, rod.parent_type, rod.parent_bone = arm, "BONE", "Grip.R"
+        rod.location = (0, -0.06, 0)
+        scene.collection.objects.link(rod)
+    if len(sys.argv) <= 4:
+        shots = [("idle", 0, 200, 4.4, .92), ("idle", 0, 20, 4.4, .92), ("idle", 0, 200, 1.1, 1.62),
              ("walk", 0, 270, 4.4, .92), ("walk", 7, 270, 4.4, .92), ("walk", 12, 270, 4.4, .92), ("walk", 18, 250, 4.4, .92),
              ("run", 0, 270, 4.4, .92), ("run", 5, 270, 4.4, .92), ("run", 10, 270, 4.4, .92), ("run", 15, 250, 4.4, .92),
              ("jump", 0, 250, 4.4, .92), ("fall", 0, 250, 4.4, .92), ("land", 5, 250, 4.4, .92)]

@@ -13,7 +13,15 @@ const RUN_STRIDE := 4.6 * 0.66
 const CLIP_LENGTH := 0.8           ## Seconds: 24 frames at 30 fps.
 const FADE := 0.14
 
+const HAND_BONES: Array[String] = ["Spine", "Chest", "Neck", "Head", "Shoulder", "UpperArm", "LowerArm", "Hand", "Fingers1", "Fingers2", "Thumb", "Grip"]
+
 var _tree := AnimationTree.new()
+var _action := AnimationNodeAnimation.new()
+var _aim_mode := AnimationNodeTransition.new()
+var _hands: Dictionary[String, Node3D] = {}     # "R"/"L" -> holder on the grip bone
+var _held := ""
+var _held_nodes: Array[Node3D] = []
+var _bow_meshes: Array[MeshInstance3D] = []     # relaxed bow, drawn bow, arrow
 var _skeleton: Skeleton3D
 var _toes := [-1, -1]
 var _last_reach := [0.0, 0.0]
@@ -38,6 +46,7 @@ func _ready() -> void:
 	for clip: String in ["idle", "walk", "run", "fall"]:
 		animations.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	_style_materials(model)
+	_make_hands()
 	_build_tree(model, animations)
 	_step_player.bus = &"Effects"
 	_step_player.unit_size = 5.0
@@ -70,7 +79,7 @@ func _build_tree(model: Node, animations: AnimationPlayer) -> void:
 
 	var states := AnimationNodeTransition.new()
 	states.xfade_time = FADE
-	for state: String in ["ground", "jump", "fall", "land"]:
+	for state: String in ["ground", "jump", "fall", "land", "die"]:
 		states.add_input(state)
 
 	var root := AnimationNodeBlendTree.new()
@@ -81,6 +90,7 @@ func _build_tree(model: Node, animations: AnimationPlayer) -> void:
 	root.add_node(&"jump", _clip(&"jump"))
 	root.add_node(&"fall", _clip(&"fall"))
 	root.add_node(&"land", _clip(&"land"))
+	root.add_node(&"die", _clip(&"die"))
 	root.add_node(&"state", states)
 	root.connect_node(&"cadence", 0, &"gait")
 	root.connect_node(&"moving", 0, &"idle")
@@ -89,12 +99,124 @@ func _build_tree(model: Node, animations: AnimationPlayer) -> void:
 	root.connect_node(&"state", 1, &"jump")
 	root.connect_node(&"state", 2, &"fall")
 	root.connect_node(&"state", 3, &"land")
-	root.connect_node(&"output", 0, &"state")
+	root.connect_node(&"state", 4, &"die")
+	_add_hand_layers(root, animations)
 	_tree.tree_root = root
 	model.add_child(_tree)
 	_tree.anim_player = _tree.get_path_to(animations)
 	_tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
 	_tree.active = true
+
+
+## On top of the walking body: an aim pose, then one-off actions such as a swing.
+func _add_hand_layers(root: AnimationNodeBlendTree, animations: AnimationPlayer) -> void:
+	for weapon: String in ["rifle", "bow"]:
+		var space := AnimationNodeBlendSpace1D.new()
+		space.min_space = -45.0
+		space.max_space = 45.0
+		for entry: Array in [["down", -45.0], ["mid", 0.0], ["up", 45.0]]:
+			space.add_blend_point(_clip("%s_%s" % [weapon, entry[0]]), entry[1], -1, entry[0])
+		root.add_node(weapon, space)
+		_aim_mode.add_input(weapon)
+	_aim_mode.xfade_time = 0.0
+	root.add_node(&"aim_mode", _aim_mode)
+	root.connect_node(&"aim_mode", 0, &"rifle")
+	root.connect_node(&"aim_mode", 1, &"bow")
+	var aim := AnimationNodeBlend2.new()
+	var act := AnimationNodeOneShot.new()
+	act.fadein_time = 0.08
+	act.fadeout_time = 0.18
+	for layer: AnimationNode in [aim, act]:
+		layer.filter_enabled = true
+		var clip := animations.get_animation("chop")
+		for track in clip.get_track_count():
+			var path := clip.track_get_path(track)
+			var bone := String(path.get_concatenated_subnames()).trim_suffix(".L").trim_suffix(".R").trim_suffix("_L").trim_suffix("_R")
+			if bone in HAND_BONES:
+				layer.set_filter_path(path, true)
+	_action.animation = &"chop"
+	root.add_node(&"aim", aim)
+	root.add_node(&"action_clip", _action)
+	root.add_node(&"action_speed", AnimationNodeTimeScale.new())
+	root.add_node(&"action", act)
+	root.connect_node(&"aim", 0, &"state")
+	root.connect_node(&"aim", 1, &"aim_mode")
+	root.connect_node(&"action_speed", 0, &"action_clip")
+	root.connect_node(&"action", 0, &"aim")
+	root.connect_node(&"action", 1, &"action_speed")
+	root.connect_node(&"output", 0, &"action")
+
+
+## Plays "chop", "stab", "gather" or "eat" on the upper body.
+func play_action(clip: String, speed := 1.0) -> void:
+	_action.animation = clip
+	_tree["parameters/action_speed/scale"] = speed
+	_tree["parameters/action/request"] = AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE
+
+
+## `amount` 0..1 raises the weapon, `pitch` is the camera's, `draw` pulls the bow.
+func set_aim(weapon: String, amount: float, pitch: float, draw: float) -> void:
+	_tree["parameters/aim/blend_amount"] = smoothstep(0.0, 1.0, amount)
+	if weapon != "":
+		if amount > 0.0 and _tree["parameters/aim_mode/current_state"] != weapon:
+			_tree["parameters/aim_mode/transition_request"] = weapon
+		_tree["parameters/%s/blend_position" % weapon] = clampf(rad_to_deg(pitch), -45.0, 45.0)
+	if _bow_meshes.size() == 3:
+		_bow_meshes[0].visible = draw < 0.25
+		_bow_meshes[1].visible = draw >= 0.25
+		_bow_meshes[2].visible = amount > 0.5 and _body.combat.ammo() > 0
+		_bow_meshes[2].position.z = 0.16 if draw < 0.25 else 0.56
+
+
+# --- The item in the hand -------------------------------------------------------------
+
+func _make_hands() -> void:
+	for side: String in ["R", "L"]:
+		var bone := _skeleton.find_bone("Grip_" + side)
+		if bone < 0:
+			bone = _skeleton.find_bone("Grip." + side)
+		var attachment := BoneAttachment3D.new()
+		_skeleton.add_child(attachment)
+		attachment.bone_idx = bone
+		var holder := Node3D.new()
+		# undo the bone's own axes, so items point where the character faces
+		holder.basis = _skeleton.get_bone_global_rest(bone).basis.orthonormalized().inverse() * Basis(Vector3.UP, PI)
+		attachment.add_child(holder)
+		_hands[side] = holder
+
+
+func set_held(id: String) -> void:
+	_held = id
+	for node in _held_nodes:
+		if is_instance_valid(node):
+			node.queue_free()
+	_held_nodes.clear()
+	_bow_meshes.clear()
+	if id == "":
+		return
+	if id == "bow":
+		for part: String in ["bow", "bow_drawn", "arrow"]:
+			_bow_meshes.append(_hold_mesh(part, "L"))
+		_bow_meshes[1].hide()
+		_bow_meshes[2].hide()
+		return
+	var node := _hold_mesh(id, "R")
+	var item := ItemDb.get_item(id)
+	if item.has("tilt"):
+		node.rotation.x = deg_to_rad(item["tilt"])
+	if item["kind"] == "camp":
+		node.scale = Vector3.ONE * (0.22 if id == "shelter" else 0.35)
+		node.position = Vector3(0.0, -0.12, 0.0)
+	if id == "torch":
+		Campfire.make_flames(node, Vector3(0.0, 0.0, -0.44), 0.42)
+
+
+func _hold_mesh(mesh_name: String, side: String) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = ForestKit.mesh("shelter") if mesh_name == "shelter" else ItemDb.mesh(mesh_name)
+	_hands[side].add_child(node)
+	_held_nodes.append(node)
+	return node
 
 
 func _physics_process(delta: float) -> void:
@@ -106,7 +228,9 @@ func _physics_process(delta: float) -> void:
 	_tree["parameters/moving/blend_amount"] = clampf(speed / 0.9, 0.0, 1.0)
 
 	_land_timer -= delta
-	if _body.is_on_floor():
+	if _body.vitals.is_down:
+		_set_state("die")
+	elif _body.is_on_floor():
 		_set_state("land" if _land_timer > 0.0 and speed < 1.2 else "ground")
 	elif _body.velocity.y > 0.5:
 		_set_state("jump")

@@ -15,6 +15,17 @@ const BINDINGS := {
 	"look_down": [[JOY_AXIS_RIGHT_Y, 1.0]],
 	"zoom_in": ["mouse:%d" % MOUSE_BUTTON_WHEEL_UP, KEY_EQUAL],
 	"zoom_out": ["mouse:%d" % MOUSE_BUTTON_WHEEL_DOWN, KEY_MINUS],
+	"attack": ["mouse:%d" % MOUSE_BUTTON_LEFT, KEY_F, [JOY_AXIS_TRIGGER_RIGHT, 1.0]],
+	"aim": ["mouse:%d" % MOUSE_BUTTON_RIGHT, [JOY_AXIS_TRIGGER_LEFT, 1.0]],
+	"interact": [KEY_E, "joy:%d" % JOY_BUTTON_X],
+	"bag": [KEY_TAB, KEY_I, KEY_B, "joy:%d" % JOY_BUTTON_Y],
+	"belt_next": [KEY_Q, "joy:%d" % JOY_BUTTON_RIGHT_SHOULDER],
+	"belt_1": [KEY_1],
+	"belt_2": [KEY_2],
+	"belt_3": [KEY_3],
+	"belt_4": [KEY_4],
+	"belt_5": [KEY_5],
+	"belt_6": [KEY_6],
 	"pause": [KEY_ESCAPE, "joy:%d" % JOY_BUTTON_START],
 }
 

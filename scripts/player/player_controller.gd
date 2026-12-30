@@ -10,6 +10,7 @@ const RUN_SPEED := 5.6
 const ACCELERATION := 11.0
 const BRAKING := 14.0
 const AIR_CONTROL := 3.0
+const AIM_SPEED := 1.5
 const TURN_SPEED := 11.0
 const JUMP_HEIGHT := 1.15
 const RISE_GRAVITY := 17.0
@@ -27,10 +28,15 @@ var _coyote := 0.0
 var _buffer := 0.0
 var _was_on_floor := true
 var _last_fall_speed := 0.0
+var _face_time := 0.0
 
 @onready var input: PlayerInput = $Input
 @onready var camera_rig: CameraRig = $CameraRig
 @onready var visual: PlayerVisual = $Visual
+@onready var vitals: Vitals = $Vitals
+@onready var survivor: Survivor = $Survivor
+@onready var combat: Combat = $Combat
+@onready var interactor: Interactor = $Interactor
 
 
 func _ready() -> void:
@@ -53,6 +59,20 @@ func teleport(to: Vector3, look_at_point: Vector3) -> void:
 
 func horizontal_speed() -> float:
 	return Vector2(velocity.x, velocity.z).length()
+
+
+## The way the body looks, level with the ground.
+func facing() -> Vector3:
+	return -visual.global_basis.z
+
+
+## Turns the body to where the camera looks, for aiming and striking.
+func face_camera() -> void:
+	_face_time = 0.35
+
+
+func is_running() -> bool:
+	return input.run and horizontal_speed() > WALK_SPEED * 1.25 and is_on_floor()
 
 
 func _physics_process(delta: float) -> void:
@@ -78,7 +98,7 @@ func _update_water() -> void:
 func _update_jump(delta: float) -> void:
 	_coyote = COYOTE_TIME if is_on_floor() else _coyote - delta
 	_buffer = JUMP_BUFFER if input.jump_pressed else _buffer - delta
-	if _buffer > 0.0 and _coyote > 0.0:
+	if _buffer > 0.0 and _coyote > 0.0 and vitals.stamina >= Vitals.JUMP_COST:
 		_buffer = 0.0
 		_coyote = 0.0
 		var height := JUMP_HEIGHT * (1.0 - 0.6 * _wade_factor())
@@ -96,7 +116,9 @@ func _update_gravity(delta: float) -> void:
 func _update_walk(delta: float) -> void:
 	var yaw := camera_rig.yaw
 	var direction := Vector3(input.move.x, 0.0, input.move.y).rotated(Vector3.UP, yaw)
-	var top_speed := RUN_SPEED if input.run else WALK_SPEED
+	var top_speed := RUN_SPEED if input.run and not vitals.is_winded else WALK_SPEED
+	if combat.is_aiming():
+		top_speed = AIM_SPEED
 	top_speed *= 1.0 - 0.62 * _wade_factor()
 	if is_on_floor():   # slower uphill
 		var climb := -direction.dot(get_floor_normal())
@@ -111,7 +133,10 @@ func _update_walk(delta: float) -> void:
 		flat = Vector3.ZERO
 	velocity.x = flat.x
 	velocity.z = flat.z
-	if direction.length() > 0.05:
+	_face_time -= delta
+	if _face_time > 0.0:
+		visual.rotation.y = lerp_angle(visual.rotation.y, yaw, 1.0 - exp(-18.0 * delta))
+	elif direction.length() > 0.05:
 		var facing := atan2(-direction.x, -direction.z)
 		visual.rotation.y = lerp_angle(visual.rotation.y, facing, 1.0 - exp(-TURN_SPEED * delta))
 

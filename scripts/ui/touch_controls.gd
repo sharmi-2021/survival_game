@@ -6,6 +6,7 @@ extends Control
 ## The joystick presses the same input actions as the keyboard, with strength.
 
 signal pause_requested
+signal bag_requested
 
 const STICK_RADIUS := 82.0
 const DEAD_ZONE := 0.14
@@ -21,6 +22,7 @@ var _look_finger := -1
 var _button_fingers: Dictionary[int, String] = {}
 var _run_locked := false
 var _pinch: Dictionary[int, Vector2] = {}
+var _drawn_for: Array = []
 
 
 func _ready() -> void:
@@ -44,9 +46,12 @@ func _margins() -> Vector2:
 func button_rects() -> Dictionary:
 	var m := _margins()
 	return {
-		"jump": Rect2(size.x - m.x - 112, size.y - m.y - 138, 112, 112),
-		"run": Rect2(size.x - m.x - 218, size.y - m.y - 88, 88, 88),
+		"attack": Rect2(size.x - m.x - 116, size.y - m.y - 128, 116, 116),
+		"jump": Rect2(size.x - m.x - 84, size.y - m.y - 230, 84, 84),
+		"run": Rect2(size.x - m.x - 216, size.y - m.y - 84, 84, 84),
+		"use": Rect2(size.x - m.x - 200, size.y - m.y - 192, 90, 90),
 		"pause": Rect2(size.x - m.x - 58, m.y, 58, 58),
+		"bag": Rect2(size.x - m.x - 134, m.y, 58, 58),
 	}
 
 
@@ -76,7 +81,9 @@ func _to_local(at: Vector2) -> Vector2:
 func _press(finger: int, at: Vector2) -> void:
 	var rects := button_rects()
 	for button: String in rects:
-		if rects[button].grow(12).has_point(at):
+		if button == "use" and player and player.interactor.target == null:
+			continue
+		if rects[button].grow(10).has_point(at):
 			_button_fingers[finger] = button
 			_button_down(button)
 			return
@@ -96,6 +103,9 @@ func _drag(finger: int, at: Vector2, relative: Vector2) -> void:
 		_stick_offset = at - _stick_center
 		_apply_stick()
 		queue_redraw()
+	elif _button_fingers.get(finger, "") == "attack":
+		if player:                       # aim with the thumb that holds the trigger
+			player.camera_rig.add_look(relative, CameraRig.TOUCH_SPEED)
 	elif _pinch.has(finger):
 		var before := _pinch_width()
 		_pinch[finger] = at
@@ -120,7 +130,12 @@ func _release(finger: int) -> void:
 	_pinch.erase(finger)
 	if finger == _look_finger:
 		_look_finger = _pinch.keys()[0] if not _pinch.is_empty() else -1
+	var button: String = _button_fingers.get(finger, "")
 	_button_fingers.erase(finger)
+	if player and button == "attack":
+		player.input.attack_held = false
+	elif player and button == "use":
+		player.input.interact_held = false
 
 
 func _button_down(button: String) -> void:
@@ -131,6 +146,14 @@ func _button_down(button: String) -> void:
 		"run":
 			_run_locked = not _run_locked
 			_apply_run(_run_locked)
+		"attack":
+			if player and player.input.enabled:
+				player.input.attack_held = true
+		"use":
+			if player and player.input.enabled:
+				player.input.interact_held = true
+		"bag":
+			bag_requested.emit()
 		"pause":
 			pause_requested.emit()
 
@@ -170,6 +193,8 @@ func release_all() -> void:
 	_button_fingers.clear()
 	_pinch.clear()
 	_run_locked = false
+	if player:
+		player.input.release_hands()
 	for action in MOVE_ACTIONS:
 		if Input.is_action_pressed(action):
 			Input.action_release(action)
@@ -183,6 +208,15 @@ func _exit_tree() -> void:
 			Input.action_release(action)
 
 
+func _process(_delta: float) -> void:
+	if player == null or not is_visible_in_tree():
+		return
+	var now := [player.interactor.target, player.survivor.held]
+	if now != _drawn_for:
+		_drawn_for = now
+		queue_redraw()
+
+
 func _draw() -> void:
 	var active := _stick_finger >= 0
 	var center := _stick_center if active else stick_home()
@@ -193,7 +227,10 @@ func _draw() -> void:
 	draw_circle(knob, 34, Color(UiKit.BONE, strength))
 	var pressed := _button_fingers.values()
 	var rects := button_rects()
+	var target := player.interactor.target if player else null
 	for button: String in rects:
+		if button == "use" and target == null:
+			continue                       # nothing to use here
 		var rect: Rect2 = rects[button]
 		var c := rect.get_center()
 		var r := rect.size.x * 0.5
@@ -213,6 +250,23 @@ func _draw_icon(button: String, c: Vector2, r: float) -> void:
 			for k in 2:
 				var x := (k - 0.75) * r * 1.1
 				draw_polyline([c + Vector2(x, -r * 0.8), c + Vector2(x + r * 0.8, 0), c + Vector2(x, r * 0.8)], color, 5.0, true)
+		"attack":
+			var held := player.survivor.held if player else ""
+			if held != "":
+				draw_texture_rect(ItemDb.icon(held), Rect2(c - Vector2.ONE * r * 1.6, Vector2.ONE * r * 3.2), false)
+			else:                          # a fist
+				draw_circle(c, r * 0.8, color)
+				for k in 3:
+					draw_line(c + Vector2((k - 1) * r * 0.42, -r * 0.7), c + Vector2((k - 1) * r * 0.42, -r * 0.1), Color(0, 0, 0, 0.7), 3.0, true)
+		"use":
+			for k in 4:                    # an open hand
+				draw_line(c + Vector2((k - 1.5) * r * 0.42, r * 0.1), c + Vector2((k - 1.5) * r * 0.46, -r * (0.85 if k in [1, 2] else 0.62)), color, r * 0.3, true)
+			draw_circle(c + Vector2(0, r * 0.35), r * 0.68, color)
+			draw_line(c + Vector2(r * 0.5, r * 0.4), c + Vector2(r * 1.1, -r * 0.1), color, r * 0.3, true)
+		"bag":
+			draw_rect(Rect2(c + Vector2(-r * 0.8, -r * 0.45), Vector2(r * 1.6, r * 1.45)), color, false, 4.0)
+			draw_arc(c + Vector2(0, -r * 0.45), r * 0.45, PI, TAU, 16, color, 4.0, true)
+			draw_line(c + Vector2(-r * 0.8, r * 0.15), c + Vector2(r * 0.8, r * 0.15), color, 4.0)
 		"pause":
 			for x: float in [-0.42, 0.42]:
 				draw_line(c + Vector2(x * r, -r * 0.75), c + Vector2(x * r, r * 0.75), color, 5.0, true)

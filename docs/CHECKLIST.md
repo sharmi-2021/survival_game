@@ -13,9 +13,9 @@ A milestone is finished when its tests pass and Jeeva has played it and agreed.
 - [x] Automated play test
 - [x] Browser build, tested in Chrome at desktop and phone size
 - [ ] Android build on a real phone
-- [ ] Play test by Jeeva
+- [x] First play test by Jeeva: browser froze while loading (fixed)
 
-## Milestone 2: play together
+## Milestone 2: play together (next, after Milestone 3 at Jeeva's choice)
 
 - [ ] Nakama and PostgreSQL in Docker for development
 - [ ] Guest sign-in, username
@@ -24,12 +24,17 @@ A milestone is finished when its tests pass and Jeeva has played it and agreed.
 - [ ] Movement prediction and correction
 - [ ] Health, three lives, unconscious, revive, spectate
 
-## Milestone 3: survive
+## Milestone 3: survive (waiting for play test)
 
-- [ ] Hunger, thirst, stamina, temperature
-- [ ] Animals: grazing, fleeing, hunting players; footprints
-- [ ] Hunting, fruit, water, wood, stone
-- [ ] Inventory with weight, crafting, campfire, cooking, shelter
+- [x] Health, hunger, thirst, stamina, temperature, three lives
+- [x] Animals: grazing, fleeing, hunting players; footprints
+- [x] Hunting, fishing, fruit, water, wood, stone, leaves, healing plants
+- [x] Bag with places and weight, crafting, campfire, cooking, shelter, storage box
+- [x] Knife, axe, spear, bow, rifle, torch, fishing rod
+- [x] Guided first goals with a compass mark
+- [x] Automated tests, browser build checked at desktop and phone size
+- [ ] Save progress (comes with accounts in Milestone 5)
+- [ ] Play test by Jeeva
 
 ## Milestone 4: complete Stage 1
 

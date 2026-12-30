@@ -1,6 +1,6 @@
 # Technical architecture
 
-Parts marked **M1** exist. The rest is the plan, with the milestone that builds it.
+Milestones 1 and 3 exist. The rest is the plan, with the milestone that builds it.
 
 ## The whole system
 
@@ -42,6 +42,7 @@ Parts marked **M1** exist. The rest is the plan, with the milestone that builds 
 
 - `PlayerInput` holds only a move vector, a run flag and a jump flag. `PlayerController` reads nothing else. In M2 the server fills the same fields from network packets.
 - Terrain, trees and rocks come from one seed, so a room only has to share a number instead of a map. Graphics quality never changes where a tree stands.
+- `Vitals`, `Inventory`, `Recipes` and `Combat` hold the rules without any drawing, so the match server can run them. **Until M2 they run on the player's own device, so they are not cheat-proof yet.**
 - Movement runs in fixed physics ticks (60 per second), and drawing is interpolated separately.
 
 ## Payments: decide before M5
@@ -62,7 +63,8 @@ default_bus_layout.tres     audio buses: Music, Effects, Ambience
 assets/
   audio/                    generated sounds (WAV)
   fonts/                    Oswald, Barlow (open licence)
-  models/                   survivor.glb, forest_kit.glb
+  icons/                    pictures of the items
+  models/                   survivor, forest kit, items, four animals
   shaders/                  terrain, foliage, bark, rock, water, waterfall, sky
   textures/                 generated textures and leaf cards
 scenes/
@@ -80,6 +82,21 @@ scripts/
     player_controller.gd      movement rules
     player_visual.gd          animation and footsteps
     camera_rig.gd             third-person camera
+    survivor.gd               bag, item in hand, eating, crafting, building
+    combat.gd                 melee, bow and rifle hits
+    interactor.gd             finds what the E button acts on
+  items/
+    item_db.gd                every item and its numbers
+    inventory.gd              places, stacks and weight
+    recipes.gd                what can be made from what
+  survival/
+    vitals.gd                 health, hunger, thirst, warmth, lives
+    survival_world.gd         things to gather, chests, everything placed
+    interactable.gd, campfire.gd, supply_chest.gd, built_shelter.gd
+    goals.gd                  guided first day
+  animals/
+    animal.gd                 one animal: senses, fleeing, attacking
+    wildlife.gd               herds, respawning, footprints
   world/
     forest_stage.gd           builds the stage step by step
     forest_terrain.gd         height, river, mountains, collision
@@ -91,13 +108,14 @@ scripts/
     materials.gd              shared materials
   ui/
     main_menu.gd, game_hud.gd, settings_panel.gd,
-    touch_controls.gd, compass.gd, ui_kit.gd
+    touch_controls.gd, compass.gd, ui_kit.gd,
+    survival_hud.gd, bag_panel.gd, item_button.gd
 tests/                      automated play test
 tools/                      scripts that generate the assets
 docs/                       this folder
 ```
 
-Later milestones add `scripts/net/` (M2), `scripts/survival/`, `scripts/animals/` and `scripts/items/` (M3), `scripts/missions/` (M4), `server/` for Nakama modules, SQL migrations and Docker files (M2 and M5), and one scene per stage in `scenes/world/` (M6).
+Later milestones add `scripts/net/` (M2), `scripts/missions/` (M4), `server/` for Nakama modules, SQL migrations and Docker files (M2 and M5), and one scene per stage in `scenes/world/` (M6).
 
 ## Mobile and browser performance
 

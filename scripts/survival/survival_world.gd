@@ -1,0 +1,361 @@
+class_name SurvivalWorld
+extends Node3D
+## Everything the survivor can collect, open, build or hunt in a stage.
+##
+## Spawning only depends on the world seed. Later the multiplayer server runs
+## this node and the clients only show the result.
+
+const CELL := 6.0                     ## Size of one lookup cell for interactables.
+const REGROW_SECONDS := 260.0
+const VIEW_RANGE := 60.0
+## kind: [count near the start, count in the whole forest, smallest and largest amount]
+const SPAWNS := {
+	"wood": [12, 150, 1, 3],
+	"stone": [12, 140, 1, 3],
+	"leaves": [10, 120, 2, 5],
+	"apple": [6, 70, 1, 2],
+	"berries": [4, 46, 3, 6],
+	"herb": [3, 44, 1, 2],
+}
+const TREE_WOOD := 8                  ## Wood in one tree before it is stripped.
+const HITS_PER_YIELD := 2
+
+var terrain: ForestTerrain
+var vegetation: Vegetation
+var wildlife: Wildlife
+var campfires: Array[Campfire] = []
+var chests: Array[SupplyChest] = []
+
+var _cells: Dictionary[Vector2i, Array] = {}
+var _rng := RandomNumberGenerator.new()
+var _regrow: Array[Dictionary] = []      ## {"at": seconds, "do": Callable}
+var _clock := 0.0
+var _harvest: Dictionary[String, int] = {}  ## Hits per tree or rock.
+
+
+func setup(terrain_: ForestTerrain, vegetation_: Vegetation, world_seed: int) -> void:
+	terrain = terrain_
+	vegetation = vegetation_
+	_rng.seed = world_seed * 17 + 3
+	wildlife = Wildlife.new()
+	wildlife.name = "Wildlife"
+	wildlife.world = self
+	add_child(wildlife)
+
+
+## Coroutine. `start` is where players begin; the first resources lie around it.
+func populate(start: Vector3, camp: Vector3) -> void:
+	for kind: String in SPAWNS:
+		var plan: Array = SPAWNS[kind]
+		for i in int(plan[0]) + int(plan[1]):
+			if i % 12 == 0:
+				await Pace.breathe()
+			var near := i < int(plan[0])
+			for attempt in 12:
+				var at := Vector3(_rng.randf_range(-125.0, 125.0), 0.0, _rng.randf_range(-125.0, 125.0))
+				if near:
+					var angle := _rng.randf() * TAU
+					var distance := _rng.randf_range(6.0, 30.0)
+					at = start + Vector3(cos(angle), 0.0, sin(angle)) * distance
+				if is_free(at, 1.2 if kind != "stone" else 0.3) and Vector2(at.x - camp.x, at.z - camp.z).length() > 4.2:
+					_place_resource(kind, ground(at), _rng.randi_range(plan[2], plan[3]), true)
+					break
+	_place_chests(camp)
+	await wildlife.populate(start)
+
+
+func ground(at: Vector3) -> Vector3:
+	return Vector3(at.x, terrain.height_at(at.x, at.z), at.z)
+
+
+## Dry, walkable and not inside a trunk.
+func is_free(at: Vector3, shore := 1.2, flatness := 0.80) -> bool:
+	return terrain.shore_distance(at.x, at.z) > shore and terrain.normal_at(at.x, at.z).y > flatness \
+		and vegetation.nearest_tree(at, 0.9) < 0
+
+
+# --- Things to use --------------------------------------------------------------
+
+func register(thing: Interactable) -> Interactable:
+	var key := _cell(thing.position)
+	if not _cells.has(key):
+		_cells[key] = []
+	_cells[key].append(thing)
+	return thing
+
+
+func unregister(thing: Interactable) -> void:
+	thing.active = false
+	var key := _cell(thing.position)
+	if _cells.has(key):
+		_cells[key].erase(thing)
+
+
+## Each thing's functions refer back to it, so let go of them when the stage closes.
+func _exit_tree() -> void:
+	for cell: Array in _cells.values():
+		for thing: Interactable in cell:
+			thing.prompt = Callable()
+			thing.use = Callable()
+	_cells.clear()
+	_regrow.clear()
+
+
+func _cell(at: Vector3) -> Vector2i:
+	return Vector2i(floori(at.x / CELL), floori(at.z / CELL))
+
+
+## The thing in reach that lies closest to where the player looks.
+func best_target(survivor: Survivor, eye_direction: Vector3) -> Interactable:
+	var from := survivor.body.global_position
+	var flat := Vector3(eye_direction.x, 0.0, eye_direction.z).normalized()
+	var best: Interactable = null
+	var best_score := INF
+	var home := _cell(from)
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			for thing: Interactable in _cells.get(home + Vector2i(dx, dz), []):
+				var to := thing.position - from
+				if not thing.active or absf(to.y) > 2.2:
+					continue
+				to.y = 0.0
+				var distance := to.length()
+				if distance > thing.reach:
+					continue
+				var score := distance - 1.3 * to.normalized().dot(flat)
+				if score < best_score and thing.prompt.call(survivor) != "":
+					best_score = score
+					best = thing
+	return best
+
+
+## Everything usable within `radius` (at most two cells), for the markers on screen.
+func nearby(at: Vector3, radius: float) -> Array[Interactable]:
+	var found: Array[Interactable] = []
+	var home := _cell(at)
+	for dx in range(-2, 3):
+		for dz in range(-2, 3):
+			for thing: Interactable in _cells.get(home + Vector2i(dx, dz), []):
+				if thing.active and thing.position.distance_to(at) < radius:
+					found.append(thing)
+	return found
+
+
+# --- Resources ------------------------------------------------------------------
+
+func _place_resource(kind: String, at: Vector3, amount: int, regrows: bool) -> void:
+	var node := MeshInstance3D.new()
+	node.position = at
+	node.rotation.y = _rng.randf() * TAU
+	node.visibility_range_end = VIEW_RANGE
+	var fruit: MeshInstance3D = node         # the part that disappears when picked
+	if kind == "berries" and regrows:
+		node.mesh = ForestKit.mesh("bush")
+		fruit = MeshInstance3D.new()
+		fruit.mesh = ItemDb.mesh("berry_sprig")
+		fruit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fruit.visibility_range_end = VIEW_RANGE * 0.6
+		node.add_child(fruit)
+	else:
+		node.mesh = ItemDb.mesh(kind)
+		node.basis = _align(terrain.normal_at(at.x, at.z), node.rotation.y)
+		if kind == "wood":
+			node.scale *= 1.25
+	add_child(node)
+	# lambdas copy plain variables, so what changes lives in a dictionary
+	var state := {"left": amount}
+	var picks := kind in ["berries", "herb"]
+	var label := "%s %s" % ["Pick" if picks else "Take", ItemDb.title(kind).to_lower()]
+	var thing := Interactable.new(at, func(_s: Survivor) -> String: return label, Callable(), 0.45 if picks else 0.25, 2.1 if kind == "berries" else 1.9)
+	thing.use = func(s: Survivor) -> void:
+		state["left"] -= s.collect(kind, state["left"])
+		if state["left"] > 0:
+			return
+		if not regrows:
+			unregister(thing)
+			node.queue_free()
+			return
+		thing.active = false
+		fruit.hide()
+		later(REGROW_SECONDS, func() -> void:
+			state["left"] = _rng.randi_range(SPAWNS[kind][2], SPAWNS[kind][3])
+			thing.active = true
+			fruit.show())
+	register(thing)
+
+
+## Puts an item on the ground, for example when the player drops it.
+func drop(id: String, amount: int, at: Vector3) -> void:
+	_place_resource(id, ground(at) + Vector3.UP * 0.02, amount, false)
+
+
+func later(seconds: float, action: Callable) -> void:
+	_regrow.append({"at": _clock + seconds, "do": action})
+
+
+func _physics_process(delta: float) -> void:
+	_clock += delta
+	for i in range(_regrow.size() - 1, -1, -1):
+		if _clock >= _regrow[i]["at"]:
+			var action: Callable = _regrow[i]["do"]
+			_regrow.remove_at(i)
+			action.call()
+
+
+func _align(normal: Vector3, turn: float) -> Basis:
+	var side := normal.cross(Vector3.BACK).normalized()
+	return Basis(side, normal, side.cross(normal)).orthonormalized() * Basis(Vector3.UP, turn)
+
+
+# --- Trees and rocks --------------------------------------------------------------
+
+## A tool hit a trunk or rock. Returns the item it gave, or "".
+func harvest(collider: Object, shape: int, tool: Dictionary) -> String:
+	var body := collider as Node
+	if body == null or not tool.has("chops") or not body.name in [&"Trunks", &"Rocks"]:
+		return ""
+	var gives := "wood" if body.name == &"Trunks" else "stone"
+	var key := "%s%d" % [body.name, shape]
+	var hits: int = _harvest.get(key, 0) + 1
+	if hits > TREE_WOOD * HITS_PER_YIELD:
+		return "stripped"
+	_harvest[key] = hits
+	if hits == TREE_WOOD * HITS_PER_YIELD:
+		later(REGROW_SECONDS * 2.0, func() -> void: _harvest.erase(key))
+	return gives if hits % HITS_PER_YIELD == 0 else ""
+
+
+# --- Building -----------------------------------------------------------------------
+
+## Returns "" when `kind` can stand here, or the reason why not.
+func why_not_here(at: Vector3) -> String:
+	if terrain.shore_distance(at.x, at.z) < 1.6:
+		return "Too close to the water"
+	if terrain.normal_at(at.x, at.z).y < 0.90:
+		return "The ground is too steep"
+	if vegetation.nearest_tree(at, 1.3) >= 0:
+		return "A tree is in the way"
+	return ""
+
+
+func build(kind: String, at: Vector3, turn: float) -> Node3D:
+	var node: Node3D
+	match kind:
+		"campfire":
+			node = Campfire.new()
+			campfires.append(node)
+			node.tree_exited.connect(func() -> void: campfires.erase(node))
+		"shelter":
+			node = BuiltShelter.new()
+		"storage_box":
+			node = SupplyChest.new()
+			node.mesh_name = "storage_box"
+			node.title = "Storage box"
+	node.set("world", self)
+	node.position = ground(at)
+	node.rotation.y = turn
+	add_child(node)
+	return node
+
+
+## Distance to the nearest burning fire, or INF.
+func fire_distance(at: Vector3) -> float:
+	var best := INF
+	for fire in campfires:
+		if fire.is_burning():
+			best = minf(best, fire.global_position.distance_to(at))
+	return best
+
+
+func _place_chests(camp: Vector3) -> void:
+	_chest(camp + Vector3(-2.7, 0.0, 0.9), "Camp crate", "", {"stone_knife": 1, "flask_empty": 1, "berries": 4, "rope": 2, "bandage": 1})
+	_chest(camp + Vector3(-3.4, 0.0, -0.1), "Camp crate", "", {"wood": 4, "stone": 4, "leaves": 6, "apple": 3})
+	_chest(rifle_spot(), "Ranger's chest", "storage_box", {"rifle": 1, "cartridge": 12, "bandage": 1, "cooked_meat": 1})
+	_chest(_dry_spot(Vector3(74.0, 0.0, -28.0)), "Old chest", "storage_box", {"cartridge": 8, "rope": 3, "flask_empty": 1})
+	_chest(_dry_spot(Vector3(-82.0, 0.0, 34.0)), "Old chest", "storage_box", {"arrow": 14, "bandage": 2, "rope": 2})
+	_chest(_dry_spot(Vector3(34.0, 0.0, -104.0)), "Old chest", "storage_box", {"cartridge": 10, "bandage": 2, "apple": 4})
+
+
+## On the shore of the lake, downstream from the camp.
+func rifle_spot() -> Vector3:
+	var x := terrain.river_x(ForestTerrain.LAKE_Z)
+	return _dry_spot(Vector3(x + 25.0, 0.0, ForestTerrain.LAKE_Z - 20.0))
+
+
+func _dry_spot(near: Vector3) -> Vector3:
+	for ring in 24:
+		for i in 10:
+			var angle := i * TAU / 10.0 + ring
+			var at := near + Vector3(cos(angle), 0.0, sin(angle)) * ring * 0.9
+			if why_not_here(at) == "" and terrain.shore_distance(at.x, at.z) > 3.0:
+				return at
+	return near
+
+
+func _chest(at: Vector3, title: String, mesh_name: String, content: Dictionary) -> void:
+	var chest := SupplyChest.new()
+	chest.world = self
+	chest.title = title
+	chest.mesh_name = mesh_name
+	chest.position = ground(at)
+	chest.rotation.y = _rng.randf() * TAU
+	for id: String in content:
+		chest.content.add(id, content[id])
+	add_child(chest)
+	chests.append(chest)
+
+
+# --- Small effects ---------------------------------------------------------------
+
+## A short puff of dust, chips or water.
+func puff(at: Vector3, color: Color, amount := 10, speed := 1.8, size := 0.10) -> void:
+	var dust := CPUParticles3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * size
+	quad.material = Materials.soft_particle()
+	dust.mesh = quad
+	dust.color = color
+	dust.amount = amount
+	dust.lifetime = 0.7
+	dust.explosiveness = 0.95
+	dust.one_shot = true
+	dust.spread = 70.0
+	dust.direction = Vector3.UP
+	dust.initial_velocity_min = speed * 0.4
+	dust.initial_velocity_max = speed
+	dust.scale_amount_min = 0.6
+	dust.scale_amount_max = 1.7
+	dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(dust)
+	dust.global_position = at
+	dust.emitting = true
+	dust.finished.connect(dust.queue_free)
+
+
+func play(sound: String, at: Vector3, volume := 0.0, unit := 7.0, pitch := 1.0) -> void:
+	var player := AudioStreamPlayer3D.new()
+	player.stream = SoundBank.stream(sound)
+	player.volume_db = volume
+	player.unit_size = unit
+	player.max_distance = unit * 16.0
+	player.pitch_scale = pitch * randf_range(0.95, 1.05)
+	player.bus = &"Effects"
+	add_child(player)
+	player.global_position = at
+	player.finished.connect(player.queue_free)
+	player.play()
+
+
+## An upright box that blocks players and the camera.
+static func block(parent: Node3D, size: Vector3, center: Vector3) -> void:
+	var shape := BoxShape3D.new()
+	shape.size = size
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	collider.position = center
+	var body := StaticBody3D.new()
+	body.collision_layer = Layers.WORLD
+	body.collision_mask = 0
+	body.add_to_group(&"wood")
+	body.add_child(collider)
+	parent.add_child(body)

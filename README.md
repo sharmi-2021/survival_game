@@ -2,7 +2,7 @@
 
 An online 3D survival adventure for Android and desktop browsers, built with Godot 4 and GDScript.
 
-**Current state: Milestone 1 of 7.** You can walk, run and jump through the first forest with keyboard and mouse, a gamepad, or touch. Multiplayer, survival needs, missions and payments are not built yet; the main menu shows those entries disabled, with the milestone that brings them.
+**Current state: Milestones 1 and 3 of 7.** You can explore the first forest alone, gather, hunt, cook, craft, build a camp and fight with a spear, axe, bow or rifle. Milestone 3 was built before multiplayer (Milestone 2) at the owner's choice. Multiplayer, missions, saved progress and payments are not built yet; the main menu shows those entries disabled, with the milestone that brings them.
 
 ## Run it
 
@@ -11,7 +11,7 @@ An online 3D survival adventure for Android and desktop browsers, built with God
 3. Open Godot, choose **Import**, pick `project.godot`, and wait for the first import to finish.
 4. Press **F5**.
 
-No plugins, add-ons or accounts are needed for Milestone 1. [docs/SETUP.md](docs/SETUP.md) covers browser and Android builds.
+No plugins, add-ons or accounts are needed. [docs/SETUP.md](docs/SETUP.md) covers browser and Android builds.
 
 ## Controls
 
@@ -21,10 +21,27 @@ No plugins, add-ons or accounts are needed for Milestone 1. [docs/SETUP.md](docs
 | Look | Mouse (click to capture) | Right stick | Drag on the right side |
 | Run | Hold Shift | B, or press left stick | Run button, or push the stick far out |
 | Jump | Space | A | Jump button |
+| Take, open, drink, cook | E (hold for some things) | | Tap the action button |
+| Use the item in hand | Left mouse button or F | | Big action button |
+| Aim bow or rifle | Hold right mouse button | | Hold the action button, let go to shoot |
+| Bag and crafting | Tab, I or B | | Bag button |
+| Belt | 1 to 6, Q for the next item | | Tap a belt slot |
 | Zoom | Mouse wheel | | Pinch on the right side |
 | Pause | Esc | Start | Pause button |
 
 Touch controls appear by themselves on phones. To try them on a PC with a touch screen, set **Settings > Touch controls > Always on**.
+
+## First day
+
+White dots mark things you can take. The orange mark on the compass leads to the current goal.
+
+- **Food:** pick berries and apples, catch fish at the water with a fishing rod, or hunt. Cook meat and fish at a campfire, because raw meat can make you ill.
+- **Water:** drink at the river, or fill a flask. River water is only safe after boiling it at a campfire.
+- **First tools:** open the two crates at the camp. Stone, wood and leaves from the ground make rope, an axe, a spear, a bow and arrows.
+- **Rifle:** it is in the ranger's chest by the lake, down the river, with 12 cartridges. Its shot scares every animal around.
+- **Lives:** you have three hearts. You lose one when your health reaches zero.
+
+Progress is not saved yet, so reloading the page starts a new day.
 
 ## Documents
 

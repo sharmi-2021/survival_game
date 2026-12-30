@@ -99,7 +99,7 @@ func _build_menu() -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(button)
 
-	var version := UiKit.label("Milestone 1  ·  v%s" % ProjectSettings.get_setting("application/config/version"), 15, UiKit.MUTED)
+	var version := UiKit.label("Survival update  ·  v%s" % ProjectSettings.get_setting("application/config/version"), 15, UiKit.MUTED)
 	version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	version.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	version.grow_vertical = Control.GROW_DIRECTION_BEGIN

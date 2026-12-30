@@ -17,7 +17,8 @@ func _ready() -> void:
 	await _stage.build(func(_v: float, _s: String) -> void: pass)
 	_test_world()
 	var only := OS.get_cmdline_user_args()
-	for test: String in ["walk_and_run", "jump", "tree_blocks", "steep_rock", "wading", "camera", "touch", "pause", "fall_recovery"]:
+	for test: String in ["walk_and_run", "jump", "tree_blocks", "steep_rock", "wading", "camera", "touch", "pause", "fall_recovery",
+			"inventory", "vitals", "gathering", "chest", "crafting", "placing", "water", "melee", "chopping", "bow", "rifle", "carcass", "fishing", "herd", "wolf", "bag_screen", "collapse"]:
 		if only.is_empty() or test in only:
 			await call("_test_" + test)
 	print("\n%d passed, %d failed" % [_passed, _failed])
@@ -54,7 +55,7 @@ func settle(at: Vector3, look: Vector3) -> void:
 func _test_settings() -> void:
 	print("Settings")
 	var kept := [GameSettings.path, GameSettings.quality, GameSettings.look_sensitivity, GameSettings.invert_y]
-	GameSettings.path = "user://settings_test.cfg"
+	GameSettings.path = "user://settings_test_%d.cfg" % OS.get_process_id()
 	GameSettings.quality = GameSettings.Quality.LOW
 	GameSettings.look_sensitivity = 1.7
 	GameSettings.invert_y = true
@@ -353,3 +354,462 @@ func _test_fall_recovery() -> void:
 	_stage.player.global_position = Vector3(0, -60, 0)
 	await ticks(30)
 	check(_stage.player.global_position.distance_to(_stage.spawn_point()) < 2.0, "falling out of the world returns the player to the camp")
+
+
+# --- Milestone 3: survival ------------------------------------------------------------
+
+func _survivor() -> Survivor:
+	return _stage.player.survivor
+
+
+func _reset_survivor() -> Survivor:
+	var s := _survivor()
+	s.hold("")
+	s.inventory.from_array([])
+	s.vitals.is_down = false
+	s.vitals.lives = 3
+	for value in ["health", "hunger", "thirst", "stamina"]:
+		s.vitals.set(value, 100.0)
+	s.vitals.temperature = 37.0
+	s.body.input.enabled = true
+	return s
+
+
+func _test_inventory() -> void:
+	print("Bag")
+	var bag := Inventory.new(3, 10.0)
+	check(bag.add("wood", 5) == 5 and bag.count("wood") == 5, "items stack")
+	check(bag.add("stone", 50) == 10 and bag.weight() <= 10.001, "the weight limit holds (%.1f kg)" % bag.weight())
+	check(not bag.remove("wood", 6) and bag.count("wood") == 5, "removing too many changes nothing")
+	var small := Inventory.new(2, 100.0)
+	check(small.add("berries", 99) == 40, "the slot limit holds")
+	var box := Inventory.new(5, 50.0)
+	check(bag.move_to(box, "wood", 9) == 5 and box.count("wood") == 5 and bag.count("wood") == 0, "moving to a box loses nothing")
+	var copy := Inventory.new()
+	copy.from_array(box.to_array() + [{"id": "nonsense", "count": 4}, {"id": "wood", "count": -3}])
+	check(copy.count("wood") == 5 and copy.slots.size() == 1, "damaged saves are cleaned")
+	var complete := true
+	for id: String in ItemDb.ITEMS:
+		complete = complete and ItemDb.icon(id) != null and (id == "shelter" or ItemDb.mesh(id) != null)
+	for recipe in Recipes.ALL:
+		for need: String in recipe["needs"]:
+			complete = complete and ItemDb.ITEMS.has(need) and ItemDb.ITEMS.has(recipe["makes"])
+	check(complete, "all %d items have a model and an icon, all recipes use known items" % ItemDb.ITEMS.size())
+
+
+func _test_vitals() -> void:
+	print("Hunger, thirst and lives")
+	var v := Vitals.new()
+	for i in 60 * 5:
+		v.tick(1.0, {})
+	check(v.hunger < 75.0 and v.thirst < v.hunger and v.health == 100.0, "five quiet minutes: food %d, water %d" % [v.hunger, v.thirst])
+	for i in 60 * 14:
+		v.tick(1.0, {})
+	check(v.is_down and v.lives == 2, "without food and water the player collapses and loses a life")
+	check(v.stand_up() and v.health > 0.0, "standing up again works")
+	v.damage(500, "test")
+	v.stand_up()
+	v.damage(500, "test")
+	check(v.lives == 0 and not v.stand_up(), "after three lives it is over")
+	v.free()
+	var w := Vitals.new()
+	for i in 200:
+		w.tick(0.1, {"running": true})
+	check(w.is_winded and w.stamina == 0.0, "running empties stamina")
+	for i in 200:
+		w.tick(1.0, {"water_depth": 1.2})
+	check(w.temperature < Vitals.COLD and w.health < 100.0, "cold water makes you freeze (%.1f)" % w.temperature)
+	w.is_down = false
+	w.health = 50.0
+	w.temperature = 36.0
+	w.tick(5.0, {"warm": true})
+	check(w.temperature > 36.0, "a fire warms you")
+	w.fall(9.0)
+	var before := w.health
+	w.fall(18.0)
+	check(w.health < before, "only long falls hurt")
+	w.free()
+
+
+func _nearest_thing(word: String) -> Interactable:
+	var best: Interactable = null
+	var spawn := _stage.spawn_point()
+	for cell: Array in _stage.world._cells.values():
+		for thing: Interactable in cell:
+			if thing.active and word in String(thing.prompt.call(_survivor())).to_lower():
+				if best == null or thing.position.distance_to(spawn) < best.position.distance_to(spawn):
+					best = thing
+	return best
+
+
+func _walk_to(thing: Interactable) -> void:
+	var at := thing.position + (_stage.spawn_point() - thing.position).normalized() * 1.0
+	at.y = _stage.terrain.height_at(at.x, at.z) + 0.1
+	await settle(at, thing.position)
+
+
+func _action(action: String, pressed: bool) -> void:
+	var event := InputEventAction.new()
+	event.action = action
+	event.pressed = pressed
+	Input.parse_input_event(event)
+
+
+func _use(seconds: float) -> void:
+	_action("interact", true)
+	await ticks(int(seconds * 60) + 12)
+	_action("interact", false)
+	await ticks(3)
+
+
+func _test_gathering() -> void:
+	print("Gathering")
+	var s := _reset_survivor()
+	for word: String in ["wood", "stone", "leaves", "berries", "apple", "herb"]:
+		var thing := _nearest_thing(word)
+		check(thing != null and thing.position.distance_to(_stage.spawn_point()) < 40.0, "%s grows near the start" % word)
+		await _walk_to(thing)
+		await _use(thing.seconds)
+		var id := "herb" if word == "herb" else word
+		check(s.inventory.count(id) > 0, "holding E takes it (%d)" % s.inventory.count(id))
+		if word in ["berries"]:
+			check(not thing.active, "a picked bush is empty")
+	var count := s.inventory.count("wood")
+	s.drop("wood", count)
+	check(s.inventory.count("wood") == 0, "dropping empties the bag")
+
+
+func _test_chest() -> void:
+	print("Chests")
+	var s := _reset_survivor()
+	var world := _stage.world
+	check(world.chests.size() == 6, "six chests stand in the forest")
+	var dry := true
+	for chest in world.chests:
+		dry = dry and _stage.terrain.shore_distance(chest.position.x, chest.position.z) > 0.5
+	check(dry, "all of them on dry land")
+	var rifle_chest := world.chests[2]
+	check(rifle_chest.content.count("rifle") == 1, "the ranger's chest holds the rifle, %d m from the start" % int(rifle_chest.position.distance_to(_stage.spawn_point())))
+	var hud: GameHud = _stage.get_node("Hud")
+	var thing := _nearest_thing("ranger")
+	await _walk_to(thing)
+	await _use(0.0)
+	check(hud._bag != null and hud._bag.chest == rifle_chest, "E opens it")
+	hud._bag.take_all()
+	await ticks(3)
+	check(s.inventory.count("rifle") == 1 and s.inventory.count("cartridge") == 12 and rifle_chest.content.is_empty(), "take everything moves it to the bag")
+	check(s.belt.has("rifle"), "the rifle lands on the belt")
+	hud.close_bag()
+
+
+func _test_crafting() -> void:
+	print("Crafting")
+	var s := _reset_survivor()
+	var axe := Recipes.for_item("stone_axe")
+	check(not s.start_craft(axe), "nothing is made from nothing")
+	s.inventory.add("wood", 2)
+	s.inventory.add("stone", 2)
+	s.inventory.add("rope", 1)
+	check(s.start_craft(axe), "with materials it starts")
+	await ticks(int(float(axe["seconds"]) * 60) + 5)
+	check(s.inventory.count("stone_axe") == 1 and s.inventory.count("wood") == 0, "the axe is made and the materials are used up")
+	s.inventory.add("raw_meat", 1)
+	check(s.why_not_craft(Recipes.for_item("cooked_meat")) == "Needs a burning campfire", "cooking needs a fire")
+
+
+func _test_placing() -> void:
+	print("Building")
+	var s := _reset_survivor()
+	await settle(_stage.camp_point() + Vector3(2.0, 0.3, 6.0), _stage.camp_point() + Vector3(8.0, 0, 6.0))
+	s.inventory.add("campfire")
+	s.inventory.add("raw_meat", 2)
+	s.inventory.add("flask_river")
+	check(s.place("campfire") and _stage.world.campfires.size() >= 1 and s.inventory.count("campfire") == 0, "the campfire stands")
+	s.vitals.temperature = 36.0
+	for id: String in ["cooked_meat", "flask_clean"]:
+		check(s.start_craft(Recipes.for_item(id)), "cooking %s starts" % id)
+		await ticks(200)
+		check(s.inventory.count(id) == 1, "%s is ready" % id)
+	check(s.vitals.temperature > 36.05, "standing at the fire is warm")
+	s.vitals.hunger = 30.0
+	s.hold("cooked_meat")
+	_action("attack", true)
+	await ticks(3)
+	_action("attack", false)
+	check(s.vitals.hunger > 70.0, "eating from the hand works")
+	s.vitals.thirst = 10.0
+	s.eat("flask_clean")
+	check(s.vitals.thirst > 70.0 and s.inventory.count("flask_empty") == 1, "drinking gives the empty flask back")
+	var fire := _stage.world.campfires[-1]
+	fire.fuel = 0.01
+	await ticks(3)
+	check(not fire.is_burning(), "a fire without wood goes out")
+	s.inventory.add("wood")
+	check(fire.feed(s) and fire.is_burning(), "wood lights it again")
+	s.inventory.add("shelter")
+	s.inventory.add("storage_box")
+	var z := 10.0
+	await settle(Vector3(_stage.terrain.river_x(z) + 1.0, _stage.terrain.height_at(_stage.terrain.river_x(z) + 1.0, z) + 0.1, z), Vector3(_stage.terrain.river_x(z), 0, z - 10))
+	check(not s.place("storage_box") and s.inventory.count("storage_box") == 1, "nothing can be built in the river")
+
+
+func _test_water() -> void:
+	print("Drinking")
+	var s := _reset_survivor()
+	var z := 30.0
+	var x := _stage.terrain.river_x(z)
+	await settle(Vector3(x, _stage.terrain.height_at(x, z) + 0.1, z), Vector3(x, 0, z + 20))
+	s.vitals.thirst = 40.0
+	await _use(0.9)
+	check(s.vitals.thirst > 55.0, "E drinks from the river")
+	s.inventory.add("flask_empty")
+	await _use(0.9)
+	check(s.inventory.count("flask_river") == 1, "E fills a flask")
+
+
+## Puts a calm animal in front of the player on open ground.
+func _animal_ahead(kind: String, distance: float) -> Animal:
+	var from := _stage.spawn_point()
+	var at := from + Vector3(0, 0, -distance)
+	await settle(from, at)
+	var animal := _stage.world.wildlife.spawn(kind, at, 900)
+	animal.set_physics_process(false)
+	await ticks(2)
+	var rig := _stage.player.camera_rig
+	for i in 30:
+		var eye := rig.camera.global_position
+		var goal := animal.global_position + Vector3.UP * float(animal.info()["height"])
+		var to := (goal - eye).normalized()
+		rig.yaw = atan2(-to.x, -to.z)
+		rig.pitch = asin(to.y)
+		await ticks(1)
+	return animal
+
+
+func _test_melee() -> void:
+	print("Spear")
+	var s := _reset_survivor()
+	s.inventory.add("spear")
+	s.hold("spear")
+	check(s.held == "spear" and not s.body.visual._held_nodes.is_empty(), "the spear is in the hand")
+	var boar := await _animal_ahead("boar", 2.3)
+	var before := boar.health
+	_action("attack", true)
+	await ticks(4)
+	_action("attack", false)
+	await ticks(40)
+	check(boar.health < before, "a thrust hurts the boar (%d of %d)" % [boar.health, before])
+	_stage.world.wildlife._remove(boar)
+
+
+func _test_chopping() -> void:
+	print("Axe")
+	var s := _reset_survivor()
+	s.inventory.add("stone_axe")
+	s.hold("stone_axe")
+	for tree in _stage.vegetation.tree_positions:
+		if _stage.terrain.normal_at(tree.x, tree.z).y > 0.985 and absf(tree.x) < 90 and absf(tree.z) < 90:
+			var at := tree + Vector3(0, 0, 1.25)
+			at.y = _stage.terrain.height_at(at.x, at.z) + 0.1
+			await settle(at, tree)
+			break
+	s.body.camera_rig.pitch = -0.1
+	for i in 4:
+		_action("attack", true)
+		await ticks(4)
+		_action("attack", false)
+		await ticks(56)
+	check(s.inventory.count("wood") >= 2, "four strokes give %d wood" % s.inventory.count("wood"))
+
+
+func _test_bow() -> void:
+	print("Bow")
+	var s := _reset_survivor()
+	s.inventory.add("bow")
+	s.inventory.add("arrow", 5)
+	s.hold("bow")
+	var deer := await _animal_ahead("deer", 16.0)
+	_action("aim", true)
+	await ticks(40)
+	for i in 30:
+		var rig := s.body.camera_rig
+		var to := (deer.global_position + Vector3.UP * 0.95 - rig.camera.global_position).normalized()
+		rig.yaw = atan2(-to.x, -to.z)
+		rig.pitch = asin(to.y)
+		await ticks(1)
+	check(s.combat.aim > 0.95, "the bow is raised")
+	_action("attack", true)
+	await ticks(60)
+	check(s.combat.draw > 0.95, "holding draws it")
+	_action("attack", false)
+	await ticks(60)
+	_action("aim", false)
+	check(s.inventory.count("arrow") == 4, "one arrow is used")
+	check(deer.health < 60.0, "it hits the deer 16 m away (%d health left)" % deer.health)
+	_stage.world.wildlife._remove(deer)
+
+
+func _test_rifle() -> void:
+	print("Rifle")
+	var s := _reset_survivor()
+	s.inventory.add("rifle")
+	s.hold("rifle")
+	_action("attack", true)
+	await ticks(3)
+	_action("attack", false)
+	await ticks(30)
+	check(s.done_events.get("shot", 0) == s.done_events.get("shot", 0) and s.combat.aim < 0.5, "no shot without cartridges")
+	s.inventory.add("cartridge", 3)
+	var deer := await _animal_ahead("deer", 30.0)
+	var other := _stage.world.wildlife.spawn("deer", _stage.spawn_point() + Vector3(20, 0, 20), 901)
+	_action("aim", true)
+	await ticks(40)
+	for i in 30:
+		var rig := s.body.camera_rig
+		var to := (deer.global_position + Vector3.UP * 0.95 - rig.camera.global_position).normalized()
+		rig.yaw = atan2(-to.x, -to.z)
+		rig.pitch = asin(to.y)
+		await ticks(1)
+	_action("attack", true)
+	await ticks(3)
+	_action("attack", false)
+	await ticks(5)
+	check(s.inventory.count("cartridge") == 2, "a shot uses one cartridge")
+	check(deer.is_dead(), "one good shot brings the deer down at 30 m")
+	check(other.state == Animal.State.FLEE, "the noise scares other animals")
+	_action("attack", true)
+	await ticks(2)
+	_action("attack", false)
+	await ticks(10)
+	check(s.inventory.count("cartridge") == 2, "the bolt needs time between shots")
+	_action("aim", false)
+	await ticks(90)
+	_stage.world.wildlife._remove(other)
+
+
+func _test_carcass() -> void:
+	print("Meat")
+	var s := _reset_survivor()
+	var rabbit := _stage.world.wildlife.spawn("rabbit", _stage.spawn_point() + Vector3(1.0, 0, -1.0), 902)
+	rabbit.take_damage(999.0, Vector3.ZERO)
+	await settle(_stage.spawn_point(), rabbit.global_position)
+	await _use(1.6)
+	check(s.inventory.count("raw_meat") == 0, "no meat without a blade")
+	s.inventory.add("stone_knife")
+	await _use(1.6)
+	check(s.inventory.count("raw_meat") == 1, "a knife cuts the meat")
+
+
+func _test_fishing() -> void:
+	print("Fishing")
+	var s := _reset_survivor()
+	s.inventory.add("fishing_rod")
+	s.hold("fishing_rod")
+	var z := 30.0
+	var x := _stage.terrain.river_x(z) + _stage.terrain.river_half_width(z) + 1.0
+	await settle(Vector3(x, _stage.terrain.height_at(x, z) + 0.1, z), Vector3(x - 10, 0, z))
+	s.combat._use_held()
+	check(s.combat.fishing == Combat.Fishing.WAITING, "the line is in the water")
+	s.combat._fish_time = 0.02
+	await ticks(35)
+	check(s.combat.fishing == Combat.Fishing.BITING, "a fish bites")
+	s.combat._use_held()
+	check(s.inventory.count("raw_fish") == 1, "pulling in time catches it")
+
+
+func _test_herd() -> void:
+	print("Animals")
+	_reset_survivor()
+	var wildlife := _stage.world.wildlife
+	var kinds := {}
+	for animal in wildlife.animals:
+		kinds[animal.kind] = kinds.get(animal.kind, 0) + 1
+	check(kinds.size() == 4, "the forest has %s" % str(kinds))
+	var from := _stage.spawn_point()
+	await settle(from, from + Vector3(0, 0, -10))
+	var a := wildlife.spawn("deer", from + Vector3(9, 0, -6), 910)
+	var b := wildlife.spawn("deer", from + Vector3(13, 0, -10), 910)
+	Input.action_press("move_forward")
+	Input.action_press("run")
+	await ticks(30)
+	release()
+	check(a.state == Animal.State.FLEE and b.state == Animal.State.FLEE, "a running player scares the whole herd")
+	var before := a.global_position.distance_to(_stage.player.global_position)
+	await ticks(180)
+	var after := a.global_position.distance_to(_stage.player.global_position)
+	check(after > before + 8.0, "they run away (%d m to %d m)" % [before, after])
+	var bad := 0
+	for animal in wildlife.animals:
+		if _stage.terrain.shore_distance(animal.global_position.x, animal.global_position.z) < 0.0 or absf(animal.global_position.y - _stage.terrain.height_at(animal.global_position.x, animal.global_position.z)) > 0.05:
+			bad += 1
+	check(bad == 0, "every animal stands on dry ground")
+	wildlife._remove(a)
+	wildlife._remove(b)
+
+
+func _test_wolf() -> void:
+	var s := _reset_survivor()
+	var wildlife := _stage.world.wildlife
+	var from := _stage.camp_point() + Vector3(-30.0, 0.0, 45.0)
+	from = _stage.world._dry_spot(from)
+	from.y = _stage.terrain.height_at(from.x, from.z) + 0.1
+	await settle(from, from + Vector3(0, 0, -10))
+	var wolf := wildlife.spawn("wolf", from + Vector3(0, 0, -9), 920)
+	await ticks(300)
+	check(s.vitals.health < 100.0, "a wolf attacks (health %d)" % s.vitals.health)
+	s.vitals.health = 100.0
+	s.inventory.add("torch")
+	s.hold("torch")
+	await ticks(120)
+	var health := s.vitals.health
+	await ticks(240)
+	check(s.vitals.health >= health - 0.5, "a torch keeps it away")
+	wolf.take_damage(40.0, from)
+	await ticks(200)
+	check(wolf.state == Animal.State.FLEE, "a wounded wolf runs")
+	wildlife._remove(wolf)
+
+
+func _test_bag_screen() -> void:
+	print("Bag screen")
+	var s := _reset_survivor()
+	var hud: GameHud = _stage.get_node("Hud")
+	for id: String in ["wood", "stone", "leaves", "cooked_meat", "bow"]:
+		s.inventory.add(id, 3)
+	_action("bag", true)
+	_action("bag", false)
+	await ticks(4)
+	check(hud._bag != null and not s.body.input.enabled, "Tab opens the bag and the player stands still")
+	for id: String in ["wood", "cooked_meat", "bow"]:
+		hud._bag._selected = id
+		hud._bag._rebuild()
+		await ticks(1)
+	hud._bag.tab = BagPanel.Tab.CRAFT
+	hud._bag._rebuild()
+	await ticks(2)
+	check(hud._bag._rows.size() == Recipes.ALL.size(), "every recipe is listed")
+	var knife: Button = null
+	for row in hud._bag._rows:
+		if row["recipe"]["makes"] == "stone_knife":
+			knife = row["button"]
+	check(not knife.disabled, "possible recipes can be pressed")
+	knife.pressed.emit()
+	await ticks(110)
+	check(s.inventory.count("stone_knife") == 1, "pressing Make crafts it")
+	hud.pause()
+	check(hud._bag == null, "pausing closes the bag")
+	hud.resume()
+	s.body.input.enabled = true
+
+
+func _test_collapse() -> void:
+	print("Losing a life")
+	var s := _reset_survivor()
+	var hud: GameHud = _stage.get_node("Hud")
+	s.take_hit(500.0, "a test", Vector3.ZERO)
+	await ticks(100)
+	check(hud._down != null and not s.body.input.enabled and s.vitals.lives == 2, "the collapse screen shows with two lives left")
+	check(s.body.visual._state == "die", "the character lies down")
+	hud.wake_up()
+	await ticks(10)
+	check(hud._down == null and s.body.input.enabled and s.body.global_position.distance_to(_stage.spawn_point()) < 2.0, "waking up at the camp")

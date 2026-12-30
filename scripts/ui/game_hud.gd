@@ -1,7 +1,7 @@
 class_name GameHud
 extends CanvasLayer
-## In-game overlay: compass, stage title, touch controls, pause menu.
-## Health, hunger and the other survival bars join in Milestones 2 and 3.
+## In-game overlay: compass, survival bars, bag, touch controls, pause menu and
+## the screen after losing a life.
 
 @export var stage: ForestStage
 
@@ -12,6 +12,9 @@ var _touch: TouchControls
 var _fps: Label
 var _hint: Label
 var _pause: Control
+var _survival: SurvivalHud
+var _bag: BagPanel
+var _down: Control
 var _was_captured := false
 
 
@@ -29,7 +32,12 @@ func _ready() -> void:
 
 	_touch = TouchControls.new()
 	_touch.pause_requested.connect(pause)
+	_touch.bag_requested.connect(func() -> void: open_bag())
 	_overlay.add_child(_touch)
+
+	_survival = SurvivalHud.new()
+	_survival.process_mode = Node.PROCESS_MODE_PAUSABLE
+	_overlay.add_child(_survival)
 
 	_compass = Compass.new()
 	_compass.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
@@ -40,7 +48,7 @@ func _ready() -> void:
 	_overlay.add_child(_compass)
 
 	_fps = UiKit.label("", 16, UiKit.BONE)
-	_fps.position = Vector2(18, 12)
+	_fps.position = Vector2(300, 20)
 	_fps.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	_overlay.add_child(_fps)
 
@@ -48,8 +56,8 @@ func _ready() -> void:
 	_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_hint.offset_bottom = -34
-	_hint.offset_top = -34
+	_hint.offset_bottom = -98
+	_hint.offset_top = -98
 	_hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	_overlay.add_child(_hint)
 
@@ -66,11 +74,16 @@ func _refresh() -> void:
 
 func _on_stage_built() -> void:
 	_touch.player = stage.player
+	var survivor := stage.player.survivor
+	_survival.follow(survivor)
+	survivor.open_requested.connect(open_bag)
+	survivor.rested.connect(_fade_through_black)
+	stage.player.vitals.collapsed.connect(_on_collapsed)
 	_root.show()
 	if not GameSettings.use_touch_controls():
 		if not OS.has_feature("web"):
 			_capture_mouse()
-		_hint.text = "Click to look around   ·   WASD move   ·   Shift run   ·   Space jump   ·   Esc pause"
+		_hint.text = "Click to look   ·   WASD move   ·   Shift run   ·   E take   ·   Left mouse use item   ·   Right mouse aim   ·   Tab bag   ·   1-6 belt"
 	else:
 		_hint.text = ""
 	_show_title()
@@ -84,7 +97,7 @@ func _show_title() -> void:
 	box.offset_top = -150
 	box.offset_bottom = -150
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for entry: Array in [["Danger Forest", 60], ["Explore the valley and find the waterfall", 22]]:
+	for entry: Array in [["Danger Forest", 60], ["Find food, craft tools and survive", 22]]:
 		var line := UiKit.title(entry[0], entry[1]) if entry[1] > 30 else UiKit.label(entry[0], entry[1])
 		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		line.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.75))
@@ -104,11 +117,14 @@ func _process(_delta: float) -> void:
 	if stage.player == null or not _root.visible:
 		return
 	_compass.heading = -stage.player.camera_rig.yaw
+	var goal := _survival.goals.place()
+	var to := goal - stage.player.global_position
+	_compass.goal = INF if goal == Vector3.INF else -atan2(-to.x, -to.z)
 	if _fps.visible:
 		_fps.text = "%d fps" % Engine.get_frames_per_second()
 	# A browser releases the mouse on Esc by itself, without a key event.
 	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
-	if _was_captured and not captured and _pause == null and OS.has_feature("web"):
+	if _was_captured and not captured and _pause == null and _bag == null and _down == null and OS.has_feature("web"):
 		pause()
 	_was_captured = captured
 
@@ -116,15 +132,25 @@ func _process(_delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if stage.player == null or SceneLoader.is_busy():
 		return
-	if event.is_action_pressed(&"pause"):
+	if _bag:
+		if event.is_action_pressed(&"pause") or event.is_action_pressed(&"bag"):
+			close_bag()
+			get_viewport().set_input_as_handled()
+	elif _down:
+		pass
+	elif event.is_action_pressed(&"bag") and _pause == null:
+		open_bag()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed(&"pause"):
 		if _pause == null:
 			pause()
 		else:
 			resume()
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton and event.pressed and _pause == null and event.button_index == MOUSE_BUTTON_LEFT:
-		if not GameSettings.use_touch_controls():
+		if not GameSettings.use_touch_controls() and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			_capture_mouse()
+			get_viewport().set_input_as_handled()    # this click only takes the mouse
 
 
 func _notification(what: int) -> void:
@@ -134,13 +160,100 @@ func _notification(what: int) -> void:
 			pause()
 
 
+## The world keeps running while the bag is open, as it will in multiplayer.
+func open_bag(chest: SupplyChest = null, cooking := false) -> void:
+	if _bag or _pause or _down or stage.player.vitals.is_down:
+		return
+	stage.player.input.enabled = false
+	_touch.release_all()
+	_was_captured = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_overlay.hide()
+	_bag = BagPanel.new()
+	_bag.survivor = stage.player.survivor
+	_bag.chest = chest
+	_bag.cooking = cooking
+	if cooking:
+		_bag.tab = BagPanel.Tab.CRAFT
+	_bag.closed.connect(close_bag)
+	_root.add_child(_bag)
+
+
+func close_bag() -> void:
+	if _bag == null:
+		return
+	_bag.queue_free()
+	_bag = null
+	_overlay.show()
+	if not stage.player.vitals.is_down:
+		stage.player.input.enabled = true
+		if not GameSettings.use_touch_controls():
+			_capture_mouse()
+
+
+func _fade_through_black() -> void:
+	var black := ColorRect.new()
+	black.color = Color(0, 0, 0, 0)
+	black.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	black.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(black)
+	var tween := black.create_tween()
+	tween.tween_property(black, "color:a", 1.0, 0.5)
+	tween.tween_property(black, "color:a", 0.0, 0.9).set_delay(0.7)
+	tween.tween_callback(black.queue_free)
+
+
+func _on_collapsed(cause: String) -> void:
+	close_bag()
+	_touch.release_all()
+	_was_captured = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var lives := stage.player.vitals.lives
+	_down = Control.new()
+	_down.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_root.add_child(_down)
+	var dim := ColorRect.new()
+	dim.color = Color(0.10, 0.02, 0.02, 0.72)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_down.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_down.add_child(center)
+	var box := VBoxContainer.new()
+	box.custom_minimum_size.x = 400
+	box.add_theme_constant_override("separation", 14)
+	center.add_child(box)
+	box.add_child(UiKit.title("You collapsed" if lives > 0 else "You did not survive", 48))
+	var why := "The cause was %s. " % cause
+	why += "You have %d %s left." % [lives, "life" if lives == 1 else "lives"] if lives > 0 else "All your lives are gone."
+	box.add_child(UiKit.label(why, 20, UiKit.MUTED))
+	if lives > 0:
+		box.add_child(UiKit.button("Wake up at the camp", wake_up, true))
+	else:
+		box.add_child(UiKit.button("Start again", func() -> void: SceneLoader.go_to(SceneLoader.FOREST_STAGE), true))
+		box.add_child(UiKit.button("Main menu", func() -> void: SceneLoader.go_to(SceneLoader.MAIN_MENU)))
+	_down.modulate.a = 0.0
+	_down.create_tween().tween_property(_down, "modulate:a", 1.0, 0.8).set_delay(1.0)
+
+
+func wake_up() -> void:
+	if _down == null or not stage.player.survivor.stand_up():
+		return
+	_down.queue_free()
+	_down = null
+	stage.respawn()
+	if not GameSettings.use_touch_controls():
+		_capture_mouse()
+
+
 func _capture_mouse() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func pause() -> void:
-	if _pause:
+	if _pause or _down:
 		return
+	close_bag()
 	_was_captured = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_touch.release_all()

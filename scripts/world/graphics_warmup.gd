@@ -44,6 +44,7 @@ func _steps() -> Array[Callable]:
 		func() -> Node3D: return _single(_quad(), Materials.water(), false),
 		func() -> Node3D: return _single(_quad(), Materials.waterfall(), false),
 		func() -> Node3D: return _single(_quad(), Materials.survivor("Cloth")),
+		func() -> Node3D: return _many(_quad(), Materials.survivor("Item"), false),
 	]
 	for surface: String in ["Rock", "Bark", "LeafPine"]:
 		steps.append(func() -> Node3D: return _many(_quad(), Materials.for_surface(surface)))
